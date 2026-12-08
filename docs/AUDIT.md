@@ -94,6 +94,16 @@ Per-suite breakdown of the 127: `ReceivaTokenTest` 26, `PriceOracleTest` 11,
 
 Verified against forge 1.8.5 / solc 0.8.24 on the commit recorded in §7.
 
+**Reproduction status at scope freeze.** The numbers above were produced locally on
+Windows and re-verified from a fresh clone of the audit-scope tag
+(`git clone --recurse-submodules`, then `forge build` + `forge test`), which reproduced
+127 passed / 0 failed / 2 skipped. GitHub Actions did **not** run at scope freeze: every
+job was blocked before startup by an account billing lock
+(`The job was not started because your account is locked due to a billing issue.`).
+That is an account-level block, not a test or workflow defect. An auditor should
+therefore rely on the clean-clone reproduction, and CI should be confirmed green
+once the account lock is cleared.
+
 Vault invariants: escrow == queued shares; queue bookkeeping; queued ≤ supply; deployed ≤ fresh
 reserves; USDC conservation; freeCapital ≤ totalAssets; first-loss reserve ≤ balance;
 `maxWithdraw` ≤ idle for every holder.
