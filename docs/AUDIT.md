@@ -121,7 +121,7 @@ pay out more than it received; a gross below fee + owed reverts.
 
 - **Repo:** <https://github.com/divfadli/RWA---Blockchain.git>
 - **Audit-scope tag:** `v0.1.0-audit-scope` (annotated tag; the scope is the tagged tree).
-- **Commit:** `AUDIT_COMMIT_PLACEHOLDER`
+- **Commit:** `15169a547830ac68aeea12ec73d52b394d0b26cc`
 - **Toolchain pinned:** forge 1.8.5, solc 0.8.24, `via_ir = true`, optimizer 200 runs.
 - **Dependencies pinned as submodules** (see `.gitmodules` + `foundry.lock`):
   `forge-std v1.17.0`, `openzeppelin-contracts v5.7.0`, `chainlink-evm v0.3.3`.
