@@ -61,7 +61,8 @@ contract SepoliaForkTest is Test {
 
         ChainlinkAttestor attestor = new ChainlinkAttestor(deployer, deployer, bytes32(0), 0);
         ProofOfReserve por = new ProofOfReserve(deployer, deployer, 6, 2 days);
-        ReceivableRegistry registry = new ReceivableRegistry(deployer, address(attestor));
+        // Deploy the registry for wiring coverage; this test asserts on the vault/compliance.
+        new ReceivableRegistry(deployer, address(attestor));
         FundingVault vault = new FundingVault(usdc, deployer);
         DistributionWaterfall waterfall = new DistributionWaterfall(deployer, usdc, deployer, 50);
 
@@ -90,7 +91,8 @@ contract SepoliaForkTest is Test {
         vm.startPrank(deployer);
         MockAttestor attestor = new MockAttestor();
         ProofOfReserve por = new ProofOfReserve(deployer, deployer, 6, 2 days);
-        ReceivableRegistry registry = new ReceivableRegistry(deployer, address(attestor));
+        // Deploy the registry for wiring coverage; this test drives the vault lifecycle.
+        new ReceivableRegistry(deployer, address(attestor));
         FundingVault vault = new FundingVault(usdc, deployer);
         vault.setReserveOracle(address(por));
         vm.stopPrank();

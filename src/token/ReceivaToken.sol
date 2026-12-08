@@ -178,6 +178,8 @@ contract ReceivaToken is ERC20, Ownable, IERC165 {
         if (frozenTokens[from] > balanceOf(from)) {
             frozenTokens[from] = balanceOf(from);
         }
+        // The event reports the clamp above, so it must follow the transfer.
+        // forge-lint: disable-next-line(reentrancy-events)
         emit ForcedTransfer(from, to, amount);
     }
 
@@ -205,6 +207,9 @@ contract ReceivaToken is ERC20, Ownable, IERC165 {
             frozenTokens[lostWallet] = 0;
         }
 
+        // The event reports the completed recovery and the cleared freeze state, so it
+        // must follow the transfer.
+        // forge-lint: disable-next-line(reentrancy-events)
         emit RecoverySuccess(lostWallet, newWallet, investorOnchainID);
     }
 

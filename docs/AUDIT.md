@@ -58,6 +58,16 @@ Deploy orchestration: `script/Deploy.s.sol`.
 6. **Oracle callback.** Verify `ChainlinkAttestor.fulfillRequest`, `ChainlinkAttestor`
    requests, and `ProofOfReserve.updateReserves` can only be driven by the authorized
    forwarder/updater.
+7. **Lint suppressions.** The tree is lint-clean under `forge lint --deny warnings`. Every
+   `forge-lint: disable-*` directive is justified in a comment; please review each one and
+   confirm the stated reason holds. Two findings were fixed in code instead of suppressed
+   (see `README.md` → *Static analysis*):
+   - `MaturityKeeper.performUpkeep` now enforces `count <= batchSize`; before, a caller
+     could pass an unbounded `performData`.
+   - `MaturityKeeper` emits `Matured` before `markMatured`.
+   Also confirm that `ReceivableRegistry.setKeeper` and
+   `DistributionWaterfall.setDistributor` rejecting `address(0)` does not break an
+   intended operational flow (previously zero silently disabled the role).
 
 ## 4. Known limitations (already documented, not bugs)
 

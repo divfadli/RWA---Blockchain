@@ -81,10 +81,15 @@ contract PriceOracle is Ownable {
     }
 
     function _read(Feed storage feed, uint256 scale) internal view returns (uint256) {
+        // forge-lint: disable-next-line(unused-return)
         (, int256 answer,, uint256 updatedAt,) = feed.aggregator.latestRoundData();
         require(answer > 0, "PRICE: non-positive");
+        // Staleness is a feed-health policy window, not a value-bearing quantity.
+        // forge-lint: disable-next-line(block-timestamp)
         require(updatedAt != 0 && block.timestamp - updatedAt <= maxAge, "PRICE: stale");
-        // Normalise the feed's own decimals up to `scale`.
+        // Normalise the feed's own decimals up to `scale`. `answer > 0` above proves the
+        // signed value fits the unsigned domain before the cast.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return (uint256(answer) * scale) / (10 ** feed.decimals);
     }
 

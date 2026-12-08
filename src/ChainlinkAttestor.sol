@@ -42,6 +42,7 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
 
     event RequestSent(bytes32 indexed requestId, bytes32 indexed assetId);
     event AttestationStored(bytes32 indexed assetId, uint256 faceValue, uint64 maturity);
+    event DonForwarderUpdated(address indexed previousForwarder, address indexed newForwarder);
 
     modifier onlyForwarder() {
         require(msg.sender == donForwarder, "ATTESTOR: not forwarder");
@@ -91,6 +92,7 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
             valid: valid,
             faceValue: faceValue,
             maturity: maturity,
+            // forge-lint: disable-next-line(unsafe-typecast)
             attestedAt: uint64(block.timestamp) // casting to uint64 is safe: block.timestamp < 2^64
         });
 
@@ -99,7 +101,10 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
 
     function setDonForwarder(address forwarder) external onlyOwner {
         require(forwarder != address(0), "ATTESTOR: zero forwarder");
+        address previous = donForwarder;
+        // forge-lint: disable-next-line(missing-events-access-control)
         donForwarder = forwarder;
+        emit DonForwarderUpdated(previous, forwarder);
     }
 
     function setDonId(bytes32 donId_) external onlyOwner {

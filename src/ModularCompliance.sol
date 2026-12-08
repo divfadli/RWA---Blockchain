@@ -25,7 +25,7 @@ contract ModularCompliance is ICompliance, Ownable {
 
     event ModuleAdded(address indexed module);
     event ModuleRemoved(address indexed module);
-    event TokenBound(address indexed token);
+    event TokenBound(address indexed previousToken, address indexed newToken);
 
     constructor(address initialOwner) Ownable(initialOwner) {}
 
@@ -35,11 +35,15 @@ contract ModularCompliance is ICompliance, Ownable {
     }
 
     /// @notice Bind the token allowed to trigger the hooks (set once).
+    /// @dev Set-once: `boundToken` can only move from zero to a non-zero address, so the
+    ///      old/new event below fully describes the only possible transition.
     function bindToken(address token) external onlyOwner {
         require(token != address(0), "COMPLIANCE: zero token");
         require(boundToken == address(0), "COMPLIANCE: already bound");
+        address previous = boundToken;
+        // forge-lint: disable-next-line(missing-events-access-control)
         boundToken = token;
-        emit TokenBound(token);
+        emit TokenBound(previous, token);
     }
 
     function addModule(address module) external onlyOwner {
@@ -69,9 +73,12 @@ contract ModularCompliance is ICompliance, Ownable {
     }
 
     /// @notice true only when every registered module approves the transfer.
+    /// @dev The loop is bounded by the owner-managed module count; one call per module
+    ///      is the whole point of a pluggable compliance aggregator.
     function canTransfer(address from, address to, uint256 amount) external view returns (bool) {
         uint256 len = modules.length;
         for (uint256 i = 0; i < len; i++) {
+            // forge-lint: disable-next-line(calls-loop)
             if (!modules[i].moduleCheck(from, to, amount, address(this))) {
                 return false;
             }
@@ -82,6 +89,7 @@ contract ModularCompliance is ICompliance, Ownable {
     function transferred(address from, address to, uint256 amount) external onlyBoundToken {
         uint256 len = modules.length;
         for (uint256 i = 0; i < len; i++) {
+            // forge-lint: disable-next-line(calls-loop)
             modules[i].moduleTransferAction(from, to, amount);
         }
     }
@@ -89,6 +97,7 @@ contract ModularCompliance is ICompliance, Ownable {
     function created(address to, uint256 amount) external onlyBoundToken {
         uint256 len = modules.length;
         for (uint256 i = 0; i < len; i++) {
+            // forge-lint: disable-next-line(calls-loop)
             modules[i].moduleMintAction(to, amount);
         }
     }
@@ -96,6 +105,7 @@ contract ModularCompliance is ICompliance, Ownable {
     function destroyed(address from, uint256 amount) external onlyBoundToken {
         uint256 len = modules.length;
         for (uint256 i = 0; i < len; i++) {
+            // forge-lint: disable-next-line(calls-loop)
             modules[i].moduleBurnAction(from, amount);
         }
     }

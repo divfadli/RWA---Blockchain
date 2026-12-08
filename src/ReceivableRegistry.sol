@@ -67,6 +67,8 @@ contract ReceivableRegistry is ERC721, Ownable {
         require(valid, "REGISTRY: unverified asset");
         require(attestedValue == faceValue, "REGISTRY: value mismatch");
         require(attestedMaturity == maturity, "REGISTRY: maturity mismatch");
+        // Maturity is a policy deadline, not a value-bearing quantity.
+        // forge-lint: disable-next-line(block-timestamp)
         require(maturity > block.timestamp, "REGISTRY: already matured");
 
         tokenId = nextAssetId++;
@@ -94,6 +96,7 @@ contract ReceivableRegistry is ERC721, Ownable {
         _requireOwned(tokenId);
         Asset storage a = assets[tokenId];
         require(!a.matured, "REGISTRY: already matured");
+        // forge-lint: disable-next-line(block-timestamp)
         require(block.timestamp >= a.maturity, "REGISTRY: not yet matured");
         a.matured = true;
         emit AssetMatured(tokenId);
@@ -118,11 +121,15 @@ contract ReceivableRegistry is ERC721, Ownable {
         if (tokenId == 0 || tokenId >= nextAssetId) return false;
         Asset memory a = assets[tokenId];
         if (a.matured || a.settled || a.defaulted) return false;
+        // forge-lint: disable-next-line(block-timestamp)
         return block.timestamp >= a.maturity;
     }
 
-    /// @notice Set the automation keeper (Chainlink Automation forwarder). Zero disables.
+    /// @notice Set the automation keeper (Chainlink Automation forwarder).
+    /// @dev A zero keeper silently disables automation, so it is rejected; rotate the
+    ///      keeper (including off) via governance instead.
     function setKeeper(address keeper_) external onlyOwner {
+        require(keeper_ != address(0), "REGISTRY: zero keeper");
         keeper = keeper_;
         emit KeeperUpdated(keeper_);
     }

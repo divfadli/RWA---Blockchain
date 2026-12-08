@@ -62,8 +62,8 @@ contract DistributionWaterfall is Ownable, ReentrancyGuard {
     /// @param gross     total tokens held for this repayment (fee + principal + yield + residual)
     function distribute(uint256 tokenId, uint256 principal, uint256 yieldAmount, uint256 gross)
         external
-        onlyOwnerOrDistributor
         nonReentrant
+        onlyOwnerOrDistributor
     {
         require(gross > 0, "WATERFALL: zero gross");
 
@@ -84,6 +84,9 @@ contract DistributionWaterfall is Ownable, ReentrancyGuard {
             settlementToken.safeTransfer(owner(), residual);
         }
 
+        // Reports the split that was actually paid, so it must follow the transfers and
+        // the vault callback.
+        // forge-lint: disable-next-line(reentrancy-events)
         emit RepaymentDistributed(tokenId, fee, principal, yieldAmount, residual);
     }
 
@@ -99,7 +102,10 @@ contract DistributionWaterfall is Ownable, ReentrancyGuard {
     }
 
     /// @notice Set the authorized distributor (e.g. the CCIP repayment receiver).
+    /// @dev A zero distributor is rejected; use `setDistributor(address(this))` only if you
+    ///      deliberately want the owner path alone to drive settlement.
     function setDistributor(address distributor_) external onlyOwner {
+        require(distributor_ != address(0), "WATERFALL: zero distributor");
         distributor = distributor_;
         emit DistributorUpdated(distributor_);
     }

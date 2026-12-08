@@ -80,7 +80,7 @@ contract CCIPRepaymentReceiver is IAny2EVMMessageReceiver, IERC165, Ownable, Ree
     /// @inheritdoc IAny2EVMMessageReceiver
     /// @dev The bridged settlement tokens must be transferred to this contract before/
     ///      alongside delivery (CCIP token transfer), then this pulls them to the waterfall.
-    function ccipReceive(ClientAny2EVMMessage calldata message) external onlyRouter nonReentrant {
+    function ccipReceive(ClientAny2EVMMessage calldata message) external nonReentrant onlyRouter {
         require(!processed[message.messageId], "CCIP: replay");
         processed[message.messageId] = true;
 
@@ -95,21 +95,36 @@ contract CCIPRepaymentReceiver is IAny2EVMMessageReceiver, IERC165, Ownable, Ree
         // entry is transferred (never the receiver's full balance).
         uint256 bridged = 0;
         uint256 n = message.destTokenAmounts.length;
+        // Every entry is validated by `_settlementAmount` before any transfer happens, so
+        // a bad entry reverts the whole message rather than leaving a partial bridge.
+        // forge-lint: disable-start(calls-loop, require-revert-in-loop)
         for (uint256 i = 0; i < n; i++) {
-            address token = message.destTokenAmounts[i].token;
-            uint256 amount = message.destTokenAmounts[i].amount;
-            require(token == address(settlementToken), "CCIP: wrong token");
-            require(amount > 0, "CCIP: zero amount");
-            IERC20(token).safeTransfer(address(waterfall), amount);
+            uint256 amount = _settlementAmount(message.destTokenAmounts[i].token, message.destTokenAmounts[i].amount);
+            IERC20(settlementToken).safeTransfer(address(waterfall), amount);
             bridged += amount;
         }
+        // forge-lint: disable-end(calls-loop, require-revert-in-loop)
         require(bridged == gross, "CCIP: bridged != gross");
 
         waterfall.distribute(tokenId, principal, yieldAmount, gross);
 
+        // Reports the settled amounts, so it must follow the settlement call.
+        // forge-lint: disable-start(reentrancy-events)
         emit RepaymentReceived(
             message.messageId, message.sourceChainSelector, sender, tokenId, principal, yieldAmount, gross
         );
+        // forge-lint: disable-end(reentrancy-events)
+    }
+
+    /// @dev Validates one bridged entry and returns its amount to move.
+    function _settlementAmount(address token, uint256 amount) internal view returns (uint256) {
+        // Reached from the transfer loop above; failing fast here reverts the whole
+        // message, which is the intended all-or-nothing behaviour.
+        // forge-lint: disable-start(require-revert-in-loop)
+        require(token == address(settlementToken), "CCIP: wrong token");
+        require(amount > 0, "CCIP: zero amount");
+        // forge-lint: disable-end(require-revert-in-loop)
+        return amount;
     }
 
     function allowSender(uint64 sourceChainSelector, address sender, bool allowed) external onlyOwner {

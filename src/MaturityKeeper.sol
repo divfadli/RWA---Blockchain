@@ -42,17 +42,20 @@ contract MaturityKeeper is Ownable {
     function checkUpkeep(bytes calldata) external view returns (bool upkeepNeeded, bytes memory performData) {
         uint256 count = registry.assetCount();
         uint256 start = cursor > count ? 1 : cursor; // wrap around when past the end
-        uint256 due;
-        uint256 scanned;
+        uint256 due = 0;
+        uint256 scanned = 0;
         uint256 id = start;
 
-        // Single bounded pass from the cursor over the asset range.
+        // Single bounded pass from the cursor over the asset range. `batchSize` caps the
+        // work (and the number of external calls) regardless of how many assets exist.
+        // forge-lint: disable-start(calls-loop)
         for (uint256 i = 0; i < count && scanned < batchSize; i++) {
             if (id > count) id = 1;
             if (registry.needsSettlement(id)) due++;
             id++;
             scanned++;
         }
+        // forge-lint: disable-end(calls-loop)
 
         upkeepNeeded = due > 0;
         performData = abi.encode(start, batchSize);
@@ -65,18 +68,28 @@ contract MaturityKeeper is Ownable {
         (uint256 start, uint256 count) = abi.decode(performData, (uint256, uint256));
         uint256 total = registry.assetCount();
         require(total > 0, "KEEPER: no assets");
+        // Bound the work even when the caller supplies its own performData.
+        require(count <= batchSize, "KEEPER: batch too large");
 
         uint256 id = start;
+        // `count` is now capped at `batchSize`, so the loop (and its external calls) is
+        // bounded no matter what the automation network passes in. Each iteration emits
+        // BEFORE its own state-changing call, and any revert in that call unwinds both
+        // the log and the state, so log/state ordering cannot diverge.
+        // forge-lint: disable-start(calls-loop, reentrancy-events)
         for (uint256 i = 0; i < count; i++) {
             if (id > total) id = 1;
             if (registry.needsSettlement(id)) {
-                registry.markMatured(id);
                 emit Matured(id);
+                registry.markMatured(id);
             }
             id++;
         }
+        // forge-lint: disable-end(calls-loop, reentrancy-events)
 
         cursor = id > total ? 1 : id;
+        // CursorAdvanced reports the post-loop cursor, so it must follow the loop's calls.
+        // forge-lint: disable-next-line(reentrancy-events)
         emit CursorAdvanced(cursor);
     }
 

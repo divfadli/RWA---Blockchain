@@ -131,6 +131,27 @@ shares never exceed supply.
 
 CI runs all of the above on every push/PR — see `.github/workflows/ci.yml`.
 
+## Static analysis
+
+`forge lint --deny warnings` is a **gate**: the tree is lint-clean (0 warnings across
+`src/`, `test/`, and `script/`), and CI fails on any new finding. Suppressions are inline
+(`// forge-lint: disable-next-line(<rule>)`) and each one carries a comment explaining why
+the pattern is intentional — a suppression without a reason is treated as a defect.
+
+Two lint findings were fixed in code rather than suppressed:
+
+- `MaturityKeeper.performUpkeep` now enforces `count <= batchSize`. The comment claimed the
+  work was bounded, but nothing enforced it — a caller could pass a huge `performData` and
+  burn an unbounded amount of gas.
+- `MaturityKeeper` emits `Matured` *before* `markMatured`, so the log cannot be reordered
+  relative to the state change even if the registry re-enters.
+
+The remaining suppressions are policy or design facts, not bugs: maturity/lockup/staleness
+comparisons against `block.timestamp`, one external call per compliance module (that is what
+a pluggable aggregator does), no-op post-transfer hooks on decision-only modules, and events
+that report a value computed *after* an external call (vault settlement, freeze-ledger clamp).
+
+
 ## Indexing
 
 `subgraph/` indexes the onchain flow (assets + lifecycle, vault positions, the redemption

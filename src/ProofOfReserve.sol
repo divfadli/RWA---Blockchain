@@ -89,11 +89,16 @@ contract ProofOfReserve is IProofOfReserveAggregator, Ownable {
 
     /// @notice true when a fresh attestation exists.
     function isFresh() public view returns (bool) {
+        // Freshness is a data-health policy window, not a value-bearing quantity.
+        // forge-lint: disable-next-line(block-timestamp)
         return _currentRound.updatedAt != 0 && block.timestamp - _currentRound.updatedAt <= maxAge;
     }
 
     /// @notice Value of the latest attested reserves (0 if none).
     function reserves() public view returns (uint256) {
+        // Reserves are only ever stored as a non-negative value (see the sign checks in
+        // `updateReserves` / `isFullyBacked`); the guard makes the cast explicit.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return _currentRound.answer > 0 ? uint256(_currentRound.answer) : 0;
     }
 
@@ -102,6 +107,8 @@ contract ProofOfReserve is IProofOfReserveAggregator, Ownable {
     ///         `vault.totalAssets()` as the outstanding amount.
     function isFullyBacked(uint256 outstanding) public view returns (bool) {
         if (!isFresh()) return false;
+        // The `>= 0` check below proves the signed answer fits uint256 before casting.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return _currentRound.answer >= 0 && uint256(_currentRound.answer) >= outstanding;
     }
 

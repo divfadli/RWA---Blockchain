@@ -76,6 +76,7 @@ contract FundingVault is ERC4626, Ownable {
     event WithdrawFulfilled(address indexed owner, uint256 index, uint256 shares, uint256 assets);
     event WithdrawRequestCancelled(address indexed owner, uint256 index, uint256 shares);
     event MaxQueueLengthUpdated(uint256 maxQueueLength);
+    event QueueHeadAdvanced(uint256 head);
 
     modifier onlyOwnerOrSettlement() {
         require(msg.sender == owner() || msg.sender == settlement, "VAULT: not authorized");
@@ -103,6 +104,7 @@ contract FundingVault is ERC4626, Ownable {
     }
 
     function _idleExcludingReserve() internal view returns (uint256) {
+        // forge-lint: disable-next-line(calls-loop)
         uint256 bal = IERC20(asset()).balanceOf(address(this));
         return bal > firstLossReserve ? bal - firstLossReserve : 0;
     }
@@ -279,7 +281,10 @@ contract FundingVault is ERC4626, Ownable {
         while (head < len && withdrawQueue[head].remaining == 0) {
             head++;
         }
-        queueHead = head;
+        if (head != queueHead) {
+            queueHead = head;
+            emit QueueHeadAdvanced(head);
+        }
     }
 
     /// @notice Cap the number of pending requests to bound processing gas (owner).
@@ -301,7 +306,7 @@ contract FundingVault is ERC4626, Ownable {
         if (free == 0) return 0;
 
         // Total shares still pending -> pro-rata denominator.
-        uint256 totalRemaining;
+        uint256 totalRemaining = 0;
         for (uint256 i = head; i < len; i++) {
             totalRemaining += withdrawQueue[i].remaining;
         }

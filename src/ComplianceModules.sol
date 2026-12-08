@@ -48,9 +48,13 @@ contract CountryRestrictModule is IModule {
         return true;
     }
 
+    // These modules are decision-only: they answer `moduleCheck` and hold no state to
+    // update on the post-transfer hooks, so the hooks stay empty by design.
+    // forge-lint: disable-start(empty-block)
     function moduleTransferAction(address, address, uint256) external {}
     function moduleMintAction(address, uint256) external {}
     function moduleBurnAction(address, uint256) external {}
+    // forge-lint: disable-end(empty-block)
 }
 
 /// @notice Restricts holding to accredited investors only.
@@ -80,9 +84,12 @@ contract AccreditationModule is IModule {
         return registry.isAccredited(to);
     }
 
+    // Decision-only module: no post-transfer state to maintain.
+    // forge-lint: disable-start(empty-block)
     function moduleTransferAction(address, address, uint256) external {}
     function moduleMintAction(address, uint256) external {}
     function moduleBurnAction(address, uint256) external {}
+    // forge-lint: disable-end(empty-block)
 }
 
 /// @notice Enforces a per-wallet lockup before transfers out are allowed.
@@ -105,12 +112,18 @@ contract TransferLockModule is IModule {
 
     function moduleCheck(address from, address, uint256, address) external view returns (bool) {
         if (from == address(0)) return true; // mints allowed
+        // A lockup expiry is a policy deadline, not a pot of value: shifting it by seconds
+        // changes when the holder may transfer, never how much they own.
+        // forge-lint: disable-next-line(block-timestamp)
         return block.timestamp >= unlockAt[from];
     }
 
+    // Decision-only module: no post-transfer state to maintain.
+    // forge-lint: disable-start(empty-block)
     function moduleTransferAction(address, address, uint256) external {}
     function moduleMintAction(address, uint256) external {}
     function moduleBurnAction(address, uint256) external {}
+    // forge-lint: disable-end(empty-block)
 }
 
 /// @notice Caps the total number of holders (regulatory-holder-count exemptions).
@@ -218,9 +231,12 @@ contract MaxBalanceModule is IModule {
         return current + amount <= maxBalance;
     }
 
+    // Decision-only module: no post-transfer state to maintain.
+    // forge-lint: disable-start(empty-block)
     function moduleTransferAction(address, address, uint256) external {}
     function moduleMintAction(address, uint256) external {}
     function moduleBurnAction(address, uint256) external {}
+    // forge-lint: disable-end(empty-block)
 }
 
 /// @notice Minimal read interface for the aggregator's bound token.
