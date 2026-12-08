@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ICompliance} from "./interfaces/ICompliance.sol";
+import {IModule} from "./ComplianceModules.sol";
+
+/**
+ * @title ModularCompliance
+ * @notice Aggregates pluggable restriction modules and answers transfer checks on
+ *         behalf of the bound permissioned token. Mirrors the T-REX (ERC-3643)
+ *         ModularCompliance contract.
+ *
+ * Single responsibility: run the registered modules. It holds no funds and knows
+ * nothing about the asset itself.
+ *
+ * NOT audit-ready — MVP blueprint template.
+ */
+contract ModularCompliance is ICompliance, Ownable {
+    /// @notice The token allowed to call the post-transfer hooks.
+    address public boundToken;
+
+    IModule[] public modules;
+    mapping(address => bool) public isModule;
+
+    event ModuleAdded(address indexed module);
+    event ModuleRemoved(address indexed module);
+    event TokenBound(address indexed token);
+
+    constructor(address initialOwner) Ownable(initialOwner) {}
+
+    modifier onlyBoundToken() {
+        require(msg.sender == boundToken, "COMPLIANCE: only token");
+        _;
+    }
+
+    /// @notice Bind the token allowed to trigger the hooks (set once).
+    function bindToken(address token) external onlyOwner {
+        require(token != address(0), "COMPLIANCE: zero token");
+        require(boundToken == address(0), "COMPLIANCE: already bound");
+        boundToken = token;
+        emit TokenBound(token);
+    }
+
+    function addModule(address module) external onlyOwner {
+        require(module != address(0), "COMPLIANCE: zero module");
+        require(!isModule[module], "COMPLIANCE: module exists");
+        isModule[module] = true;
+        modules.push(IModule(module));
+        emit ModuleAdded(module);
+    }
+
+    function removeModule(address module) external onlyOwner {
+        require(isModule[module], "COMPLIANCE: unknown module");
+        isModule[module] = false;
+        uint256 len = modules.length;
+        for (uint256 i = 0; i < len; i++) {
+            if (address(modules[i]) == module) {
+                modules[i] = modules[len - 1];
+                modules.pop();
+                break;
+            }
+        }
+        emit ModuleRemoved(module);
+    }
+
+    function modulesLength() external view returns (uint256) {
+        return modules.length;
+    }
+
+    /// @notice true only when every registered module approves the transfer.
+    function canTransfer(address from, address to, uint256 amount) external view returns (bool) {
+        uint256 len = modules.length;
+        for (uint256 i = 0; i < len; i++) {
+            if (!modules[i].moduleCheck(from, to, amount, address(this))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function transferred(address from, address to, uint256 amount) external onlyBoundToken {
+        uint256 len = modules.length;
+        for (uint256 i = 0; i < len; i++) {
+            modules[i].moduleTransferAction(from, to, amount);
+        }
+    }
+
+    function created(address to, uint256 amount) external onlyBoundToken {
+        uint256 len = modules.length;
+        for (uint256 i = 0; i < len; i++) {
+            modules[i].moduleMintAction(to, amount);
+        }
+    }
+
+    function destroyed(address from, uint256 amount) external onlyBoundToken {
+        uint256 len = modules.length;
+        for (uint256 i = 0; i < len; i++) {
+            modules[i].moduleBurnAction(from, amount);
+        }
+    }
+}

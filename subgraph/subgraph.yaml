@@ -1,0 +1,149 @@
+specVersion: 0.0.5
+description: >
+    Receiva RWA MVP subgraph — indexes receivables, the funding vault, compliance,
+    reserves, and cross-chain repayments so the flow is queryable and auditable.
+schema:
+    file: ./schema.graphql
+dataSources:
+    - kind: ethereum/contract
+      name: ReceivableRegistry
+      network: sepolia
+      source:
+          address: "0x0000000000000000000000000000000000000000"
+          abi: ReceivableRegistry
+          startBlock: 0
+      mapping:
+          kind: ethereum/events
+          apiVersion: 0.0.7
+          language: wasm/assemblyscript
+          file: ./src/registry.ts
+          entities:
+              - Asset
+              - LifecycleEvent
+          abis:
+              - name: ReceivableRegistry
+                file: ./abis/ReceivableRegistry.json
+          eventHandlers:
+              - event: AssetMinted(indexed uint256,indexed bytes32,uint256,uint64)
+                handler: handleAssetMinted
+              - event: AssetMatured(indexed uint256)
+                handler: handleAssetMatured
+              - event: AssetSettled(indexed uint256)
+                handler: handleAssetSettled
+              - event: AssetDefaulted(indexed uint256)
+                handler: handleAssetDefaulted
+
+    - kind: ethereum/contract
+      name: FundingVault
+      network: sepolia
+      source:
+          address: "0x0000000000000000000000000000000000000000"
+          abi: FundingVault
+          startBlock: 0
+      mapping:
+          kind: ethereum/events
+          apiVersion: 0.0.7
+          language: wasm/assemblyscript
+          file: ./src/vault.ts
+          entities:
+              - Vault
+              - Position
+              - RedemptionRequest
+              - LifecycleEvent
+          abis:
+              - name: FundingVault
+                file: ./abis/FundingVault.json
+          eventHandlers:
+              - event: Deposit(indexed address,indexed address,uint256,uint256)
+                handler: handleDeposit
+              - event: Withdraw(indexed address,indexed address,indexed address,uint256,uint256)
+                handler: handleWithdraw
+              - event: CapitalDeployed(indexed uint256,indexed address,uint256)
+                handler: handleCapitalDeployed
+              - event: RepaymentReceived(indexed uint256,uint256,uint256)
+                handler: handleRepaymentReceived
+              - event: DefaultRecorded(indexed uint256,uint256,uint256)
+                handler: handleDefaultRecorded
+              - event: WithdrawRequested(indexed address,uint256,uint256)
+                handler: handleWithdrawRequested
+              - event: WithdrawFulfilled(indexed address,uint256,uint256,uint256)
+                handler: handleWithdrawFulfilled
+              - event: WithdrawRequestCancelled(indexed address,uint256,uint256)
+                handler: handleWithdrawRequestCancelled
+              - event: FirstLossFunded(indexed address,uint256)
+                handler: handleFirstLossFunded
+
+    - kind: ethereum/contract
+      name: DistributionWaterfall
+      network: sepolia
+      source:
+          address: "0x0000000000000000000000000000000000000000"
+          abi: DistributionWaterfall
+          startBlock: 0
+      mapping:
+          kind: ethereum/events
+          apiVersion: 0.0.7
+          language: wasm/assemblyscript
+          file: ./src/waterfall.ts
+          entities:
+              - Distribution
+              - LifecycleEvent
+          abis:
+              - name: DistributionWaterfall
+                file: ./abis/DistributionWaterfall.json
+          eventHandlers:
+              - event: RepaymentDistributed(indexed uint256,uint256,uint256,uint256,uint256)
+                handler: handleRepaymentDistributed
+
+    - kind: ethereum/contract
+      name: ProofOfReserve
+      network: sepolia
+      source:
+          address: "0x0000000000000000000000000000000000000000"
+          abi: ProofOfReserve
+          startBlock: 0
+      mapping:
+          kind: ethereum/events
+          apiVersion: 0.0.7
+          language: wasm/assemblyscript
+          file: ./src/reserve.ts
+          entities:
+              - ReserveSnapshot
+          abis:
+              - name: ProofOfReserve
+                file: ./abis/ProofOfReserve.json
+          eventHandlers:
+              - event: ReservesUpdated(indexed uint80,int256,uint256)
+                handler: handleReservesUpdated
+
+    - kind: ethereum/contract
+      name: ReceivaToken
+      network: sepolia
+      source:
+          address: "0x0000000000000000000000000000000000000000"
+          abi: ReceivaToken
+          startBlock: 0
+      mapping:
+          kind: ethereum/events
+          apiVersion: 0.0.7
+          language: wasm/assemblyscript
+          file: ./src/compliance.ts
+          entities:
+              - ComplianceEvent
+              - FrozenWallet
+          abis:
+              - name: ReceivaToken
+                file: ./abis/ReceivaToken.json
+          eventHandlers:
+              - event: Frozen(indexed address,bool)
+                handler: handleFrozen
+              - event: TokensFrozen(indexed address,uint256)
+                handler: handleTokensFrozen
+              - event: TokensUnfrozen(indexed address,uint256)
+                handler: handleTokensUnfrozen
+              - event: RecoverySuccess(indexed address,indexed address,indexed address)
+                handler: handleRecoverySuccess
+              - event: AgentAdded(indexed address)
+                handler: handleAgentAdded
+              - event: ForcedTransfer(indexed address,indexed address,uint256)
+                handler: handleForcedTransfer

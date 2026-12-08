@@ -1,0 +1,18 @@
+# Env
+.env
+
+# Foundry
+out/
+cache/
+broadcast/
+
+# Node (if Hardhat tooling is added)
+node_modules/
+
+# Subgraph build artifacts
+subgraph/build/
+subgraph/generated/
+
+# Frontend build artifacts
+frontend/dist/
+frontend/node_modules/

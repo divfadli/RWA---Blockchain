@@ -1,0 +1,126 @@
+name: Migrate to T-REX
+
+# Executes the documented T-REX migration against a LIVE deployment:
+#   1. deploy TREXIdentityAdapter(owner, TREX_REGISTRY)
+#   2. token.setIdentityRegistry(adapter)
+#   3. deploy fresh modules bound to the adapter + register them
+#   4. retire the OLD modules (OLD_MODULES secret, comma-separated)
+#
+# Requires secrets: DEPLOYER_PRIVATE_KEY (owner of token+compliance), network RPC,
+# TREX_REGISTRY, TOKEN_ADDRESS, COMPLIANCE_ADDRESS, OLD_MODULES.
+#
+# This is a ONE-WAY operation on live state. Dry-run first.
+
+on:
+    workflow_dispatch:
+        inputs:
+            network:
+                description: "Target network"
+                type: choice
+                options: [sepolia, base-sepolia]
+                default: sepolia
+            confirm:
+                description: 'Type "migrate" to confirm — this changes a live deployment'
+                required: true
+                type: string
+
+concurrency:
+    group: migrate-${{ inputs.network }}
+    cancel-in-progress: false
+
+jobs:
+    migrate:
+        name: Migrate ${{ inputs.network }} to T-REX
+        runs-on: ubuntu-latest
+        if: ${{ inputs.confirm == 'migrate' }}
+        environment: ${{ inputs.network }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  submodules: recursive
+
+            - name: Install Foundry
+              uses: foundry-rs/foundry-toolchain@v1
+              with:
+                  version: stable
+
+            - name: Select RPC
+              id: net
+              run: |
+                  if [ "${{ inputs.network }}" = "sepolia" ]; then
+                    echo "rpc=${SEPOLIA_RPC_URL}" >> "$GITHUB_OUTPUT"
+                    echo "chain=11155111" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "rpc=${BASE_SEPOLIA_RPC_URL}" >> "$GITHUB_OUTPUT"
+                    echo "chain=84532" >> "$GITHUB_OUTPUT"
+                  fi
+              env:
+                  SEPOLIA_RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
+                  BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
+
+            - name: Preflight — ownership + current registry
+              run: |
+                  set -euo pipefail
+                  RPC="${{ steps.net.outputs.rpc }}"
+                  [ -n "$RPC" ] || { echo "::error::RPC secret empty"; exit 1; }
+                  DEPLOYER=$(cast wallet address --private-key "$PRIVATE_KEY")
+                  echo "Deployer: $DEPLOYER"
+                  TOKEN_OWNER=$(cast call "$TOKEN_ADDRESS" "owner()(address)" --rpc-url "$RPC")
+                  COMP_OWNER=$(cast call "$COMPLIANCE_ADDRESS" "owner()(address)" --rpc-url "$RPC")
+                  echo "Token owner: $TOKEN_OWNER / Compliance owner: $COMP_OWNER"
+                  [ "${TOKEN_OWNER,,}" = "${DEPLOYER,,}" ] || { echo "::error::deployer is not token owner"; exit 1; }
+                  [ "${COMP_OWNER,,}" = "${DEPLOYER,,}" ] || { echo "::error::deployer is not compliance owner"; exit 1; }
+                  echo "Current registry: $(cast call "$TOKEN_ADDRESS" "identityRegistry()(address)" --rpc-url "$RPC")"
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  TOKEN_ADDRESS: ${{ secrets.TOKEN_ADDRESS }}
+                  COMPLIANCE_ADDRESS: ${{ secrets.COMPLIANCE_ADDRESS }}
+
+            - name: Dry run (no broadcast)
+              run: |
+                  forge script script/MigrateToTREX.s.sol --rpc-url "${{ steps.net.outputs.rpc }}" -vv
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  TREX_REGISTRY: ${{ secrets.TREX_REGISTRY }}
+                  TOKEN_ADDRESS: ${{ secrets.TOKEN_ADDRESS }}
+                  COMPLIANCE_ADDRESS: ${{ secrets.COMPLIANCE_ADDRESS }}
+                  OLD_MODULES: ${{ secrets.OLD_MODULES }}
+
+            - name: Broadcast migration
+              run: |
+                  forge script script/MigrateToTREX.s.sol \
+                    --rpc-url "${{ steps.net.outputs.rpc }}" --broadcast -vv
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  TREX_REGISTRY: ${{ secrets.TREX_REGISTRY }}
+                  TOKEN_ADDRESS: ${{ secrets.TOKEN_ADDRESS }}
+                  COMPLIANCE_ADDRESS: ${{ secrets.COMPLIANCE_ADDRESS }}
+                  OLD_MODULES: ${{ secrets.OLD_MODULES }}
+
+            - name: Verify post-migration invariants
+              run: |
+                  set -euo pipefail
+                  RPC="${{ steps.net.outputs.rpc }}"
+                  REG=$(cast call "$TOKEN_ADDRESS" "identityRegistry()(address)" --rpc-url "$RPC")
+                  MODS=$(cast call "$COMPLIANCE_ADDRESS" "modulesLength()(uint256)" --rpc-url "$RPC")
+                  echo "Token registry now: $REG"
+                  echo "Live modules: $MODS"
+                  if [ "$REG" = "$TREX_REGISTRY" ]; then
+                    echo "::error::token still points at the raw T-REX registry, not the adapter"; exit 1
+                  fi
+                  if [ "$MODS" != "5" ]; then
+                    echo "::error::expected 5 live modules, found $MODS — stale modules are still active"
+                    echo "Retire them with compliance.removeModule(old) or set OLD_MODULES and re-run."
+                    exit 1
+                  fi
+              env:
+                  TOKEN_ADDRESS: ${{ secrets.TOKEN_ADDRESS }}
+                  COMPLIANCE_ADDRESS: ${{ secrets.COMPLIANCE_ADDRESS }}
+                  TREX_REGISTRY: ${{ secrets.TREX_REGISTRY }}
+
+            - name: Upload migration artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: migrate-${{ inputs.network }}-${{ github.run_id }}
+                  path: broadcast/
+                  retention-days: 90

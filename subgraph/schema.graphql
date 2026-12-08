@@ -1,0 +1,158 @@
+# Receiva subgraph schema — the queryable, auditable model of the RWA flow.
+
+"""
+An individual tokenized receivable (ERC-721 asset).
+"""
+type Asset @entity(immutable: false) {
+    """
+    tokenId
+    """
+    id: ID!
+    assetId: Bytes! # hash of the offchain legal document
+    originator: Bytes!
+    faceValue: BigInt!
+    maturity: BigInt!
+    metadataURI: String!
+    mintedAtBlock: BigInt!
+    mintedAtTimestamp: BigInt!
+    matured: Boolean!
+    settled: Boolean!
+    defaulted: Boolean!
+    # funding
+    principalDeployed: BigInt!
+    defaultLoss: BigInt!
+    defaultAbsorbed: BigInt!
+    # links
+    distributions: [Distribution!]! @derivedFrom(field: "asset")
+    lifecycle: [LifecycleEvent!]! @derivedFrom(field: "asset")
+}
+
+"""
+The funding vault singleton.
+"""
+type Vault @entity(immutable: false) {
+    """
+    vault address
+    """
+    id: ID!
+    asset: Bytes!
+    totalDeposited: BigInt!
+    totalWithdrawn: BigInt!
+    totalDeployed: BigInt!
+    totalRepaidPrincipal: BigInt!
+    totalYield: BigInt!
+    totalFees: BigInt!
+    totalDefaults: BigInt!
+    totalAbsorbed: BigInt!
+    firstLossFunded: BigInt!
+    positions: [Position!]! @derivedFrom(field: "vault")
+    requests: [RedemptionRequest!]! @derivedFrom(field: "vault")
+}
+
+"""
+An investor's position in the vault.
+"""
+type Position @entity(immutable: false) {
+    """
+    vault-holder
+    """
+    id: ID!
+    vault: Vault!
+    holder: Bytes!
+    shares: BigInt!
+    assetsDeposited: BigInt!
+    assetsWithdrawn: BigInt!
+    sharesQueued: BigInt!
+}
+
+"""
+A queued redemption request (pro-rata queue).
+"""
+type RedemptionRequest @entity(immutable: false) {
+    """
+    txHash-index
+    """
+    id: ID!
+    vault: Vault!
+    owner: Bytes!
+    shares: BigInt!
+    fulfilledShares: BigInt!
+    assetsReceived: BigInt!
+    requestedAtTimestamp: BigInt!
+    completed: Boolean!
+    cancelled: Boolean!
+}
+
+"""
+A single ordered waterfall distribution for one receivable.
+"""
+type Distribution @entity(immutable: false) {
+    """
+    txHash-logIndex
+    """
+    id: ID!
+    asset: Asset
+    tokenId: BigInt!
+    fee: BigInt!
+    principal: BigInt!
+    yieldAmount: BigInt!
+    residual: BigInt!
+    timestamp: BigInt!
+}
+
+"""
+A Proof-of-Reserve attestation snapshot.
+"""
+type ReserveSnapshot @entity(immutable: true) {
+    """
+    roundId
+    """
+    id: ID!
+    answer: BigInt!
+    updatedAt: BigInt!
+}
+
+"""
+A compliance-relevant token event (freeze / agent / forced transfer).
+"""
+type ComplianceEvent @entity(immutable: true) {
+    """
+    txHash-logIndex
+    """
+    id: ID!
+    kind: String! # "FROZEN" | "AGENT_ADDED" | "FORCED_TRANSFER"
+    wallet: Bytes
+    from: Bytes
+    to: Bytes
+    amount: BigInt
+    frozen: Boolean
+    timestamp: BigInt!
+}
+
+"""
+Current freeze state of a wallet.
+"""
+type FrozenWallet @entity(immutable: false) {
+    """
+    wallet address
+    """
+    id: ID!
+    frozen: Boolean!
+    updatedAtTimestamp: BigInt!
+}
+
+"""
+A unified lifecycle timeline entry for an asset (auditability feed).
+"""
+type LifecycleEvent @entity(immutable: true) {
+    """
+    txHash-logIndex
+    """
+    id: ID!
+    asset: Asset
+    tokenId: BigInt!
+    kind: String! # MINTED | MATURED | SETTLED | DEFAULTED | DEPLOYED | REPAID | DISTRIBUTED
+    amount: BigInt
+    timestamp: BigInt!
+    blockNumber: BigInt!
+}

@@ -1,0 +1,130 @@
+name: Deploy to testnet
+
+# Manual, gated deploy. Requires repository secrets:
+#   DEPLOYER_PRIVATE_KEY   funded testnet key (never a mainnet key)
+#   SEPOLIA_RPC_URL        Sepolia RPC endpoint
+#   BASE_SEPOLIA_RPC_URL   Base Sepolia RPC endpoint (optional)
+#   ETHERSCAN_API_KEY / BASESCAN_API_KEY  for verification (optional)
+#   USDC_ADDRESS           settlement token on the target chain
+#   IDENTITY_REGISTRY      deployed T-REX/ONCHAINID registry (or leave blank + use mock)
+#
+# Yes — you can deploy from GitHub. GitHub only runs the command; the transaction is
+# signed by the key in secrets and broadcast from the runner. Treat the key as hot.
+
+on:
+    workflow_dispatch:
+        inputs:
+            network:
+                description: "Target network"
+                type: choice
+                options: [sepolia, base-sepolia]
+                default: sepolia
+            use_mock_identity:
+                description: "Deploy a MockIdentityRegistry (demo only)"
+                type: boolean
+                default: false
+            use_mock_usdc:
+                description: "Deploy a MockERC20 settlement token (demo only)"
+                type: boolean
+                default: false
+            confirm:
+                description: 'Type "deploy" to confirm — this broadcasts real transactions'
+                required: true
+                type: string
+
+concurrency:
+    group: deploy-${{ inputs.network }}
+    cancel-in-progress: false
+
+jobs:
+    deploy:
+        name: Deploy to ${{ inputs.network }}
+        runs-on: ubuntu-latest
+        # Hard gate: refuse to run unless the operator typed the confirmation word.
+        if: ${{ inputs.confirm == 'deploy' }}
+        environment: ${{ inputs.network }} # attach required reviewers in repo settings
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  submodules: recursive
+
+            - name: Install Foundry
+              uses: foundry-rs/foundry-toolchain@v1
+              with:
+                  version: stable
+
+            - name: Select network config
+              id: net
+              run: |
+                  if [ "${{ inputs.network }}" = "sepolia" ]; then
+                    echo "rpc=${SEPOLIA_RPC_URL}" >> "$GITHUB_OUTPUT"
+                    echo "verifier=${ETHERSCAN_API_KEY}" >> "$GITHUB_OUTPUT"
+                    echo "chain=11155111" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "rpc=${BASE_SEPOLIA_RPC_URL}" >> "$GITHUB_OUTPUT"
+                    echo "verifier=${BASESCAN_API_KEY}" >> "$GITHUB_OUTPUT"
+                    echo "chain=84532" >> "$GITHUB_OUTPUT"
+                  fi
+              env:
+                  SEPOLIA_RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
+                  BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
+                  ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
+                  BASESCAN_API_KEY: ${{ secrets.BASESCAN_API_KEY }}
+
+            - name: Preflight — refuse mainnet keys, check balance
+              run: |
+                  set -euo pipefail
+                  RPC="${{ steps.net.outputs.rpc }}"
+                  if [ -z "$RPC" ]; then echo "::error::RPC secret is empty for this network"; exit 1; fi
+                  DEPLOYER=$(cast wallet address --private-key "$PRIVATE_KEY")
+                  echo "Deployer: $DEPLOYER"
+                  BAL=$(cast balance "$DEPLOYER" --rpc-url "$RPC")
+                  echo "Balance (wei): $BAL"
+                  if [ "$BAL" = "0" ]; then echo "::error::Deployer has no funds on this network"; exit 1; fi
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+
+            - name: Simulate (no broadcast)
+              run: |
+                  forge script script/Deploy.s.sol \
+                    --rpc-url "${{ steps.net.outputs.rpc }}" -vv
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  USDC_ADDRESS: ${{ secrets.USDC_ADDRESS }}
+                  IDENTITY_REGISTRY: ${{ secrets.IDENTITY_REGISTRY }}
+                  USE_MOCK_IDENTITY: ${{ inputs.use_mock_identity }}
+                  USE_MOCK_USDC: ${{ inputs.use_mock_usdc }}
+
+            - name: Broadcast deploy
+              run: |
+                  forge script script/Deploy.s.sol \
+                    --rpc-url "${{ steps.net.outputs.rpc }}" \
+                    --broadcast --verify -vv
+              env:
+                  PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  USDC_ADDRESS: ${{ secrets.USDC_ADDRESS }}
+                  IDENTITY_REGISTRY: ${{ secrets.IDENTITY_REGISTRY }}
+                  USE_MOCK_IDENTITY: ${{ inputs.use_mock_identity }}
+                  USE_MOCK_USDC: ${{ inputs.use_mock_usdc }}
+                  ETHERSCAN_API_KEY: ${{ steps.net.outputs.verifier }}
+                  BASESCAN_API_KEY: ${{ secrets.BASESCAN_API_KEY }}
+
+            - name: Upload broadcast artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: broadcast-${{ inputs.network }}-${{ github.run_id }}
+                  path: broadcast/
+                  retention-days: 90
+
+            - name: Summary
+              run: |
+                  {
+                    echo "### Deployed to ${{ inputs.network }}"
+                    echo ""
+                    echo "Chain: ${{ steps.net.outputs.chain }}"
+                    echo "Commit: \`${{ github.sha }}\`"
+                    echo ""
+                    echo "\`\`\`"
+                    tail -30 broadcast/Deploy.s.sol/${{ steps.net.outputs.chain }}/run-latest.json || true
+                    echo "\`\`\`"
+                  } >> "$GITHUB_STEP_SUMMARY"

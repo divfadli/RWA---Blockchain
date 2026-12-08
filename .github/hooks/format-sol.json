@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "type": "command",
+        "command": "forge fmt",
+        "windows": "forge fmt",
+        "linux": "forge fmt",
+        "osx": "forge fmt",
+        "cwd": ".",
+        "timeout": 20
+      }
+    ]
+  }
+}
