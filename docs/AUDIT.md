@@ -120,12 +120,16 @@ pay out more than it received; a gross below fee + owed reverts.
 ## 7. Engagement
 
 - **Repo:** <https://github.com/divfadli/RWA---Blockchain.git>
-- **Audit-scope tag:** `v0.1.0-audit-scope` (annotated tag; the scope is the tagged tree).
-- **Commit:** `15169a547830ac68aeea12ec73d52b394d0b26cc`
+- **Audit-scope tag:** `v0.1.0-audit-scope` — the tag identifies the exact tree under
+  audit. Resolve it with `git rev-parse v0.1.0-audit-scope^{tree}`; do not rely on a
+  hash written inside this file, since writing it here would change it.
+- **Code baseline commit:** `15169a547830ac68aeea12ec73d52b394d0b26cc` — the tag adds
+  only this document's pin on top, so `git diff 15169a547830ac68aeea12ec73d52b394d0b26cc
+  v0.1.0-audit-scope --stat` must show `docs/AUDIT.md` and nothing else.
 - **Toolchain pinned:** forge 1.8.5, solc 0.8.24, `via_ir = true`, optimizer 200 runs.
 - **Dependencies pinned as submodules** (see `.gitmodules` + `foundry.lock`):
   `forge-std v1.17.0`, `openzeppelin-contracts v5.7.0`, `chainlink-evm v0.3.3`.
   Reproduce with `git clone --recurse-submodules` then `forge build && forge test`.
 - **Candidate auditors:** Trail of Bits, OpenZeppelin, Quantstamp, Spearbit.
 - **Remediation gate:** findings fixed + invariants re-run before any mainnet deployment,
-  then re-tag (`v0.1.x-audit-remediated`) and diff against the audit commit.
+  then re-tag (`v0.1.x-audit-remediated`) and diff against the audit tag.
