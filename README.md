@@ -77,8 +77,11 @@ forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --verify
 ```
 
 On Windows, run the same commands in Git Bash / WSL, or use the PowerShell
+
 equivalents (`Copy-Item .env.example .env`). See `docs/DEPLOY.md` for the full runbook
-(post-deploy configuration, verification, known constraints).
+(post-deploy configuration, verification, known constraints) and
+`docs/DEPLOY-TESTNET.md` for the first-real-testnet checklist (lookup table for the
+external values, read-back commands, ownership handover, known failure modes).
 
 ## End-to-end flow (see `test/Lifecycle.t.sol`)
 

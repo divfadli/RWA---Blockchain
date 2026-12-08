@@ -1,12 +1,16 @@
 name: Deploy to testnet
 
 # Manual, gated deploy. Requires repository secrets:
-#   DEPLOYER_PRIVATE_KEY   funded testnet key (never a mainnet key)
-#   SEPOLIA_RPC_URL        Sepolia RPC endpoint
-#   BASE_SEPOLIA_RPC_URL   Base Sepolia RPC endpoint (optional)
+#   DEPLOYER_PRIVATE_KEY        funded testnet key (never a mainnet key)
+#   SEPOLIA_RPC_URL             Sepolia RPC endpoint
+#   BASE_SEPOLIA_RPC_URL        Base Sepolia RPC endpoint (optional)
 #   ETHERSCAN_API_KEY / BASESCAN_API_KEY  for verification (optional)
-#   USDC_ADDRESS           settlement token on the target chain
-#   IDENTITY_REGISTRY      deployed T-REX/ONCHAINID registry (or leave blank + use mock)
+#   USDC_ADDRESS                settlement token on the target chain
+#   IDENTITY_REGISTRY           deployed T-REX/ONCHAINID registry (or leave blank + use mock)
+#   CHAINLINK_FUNCTIONS_ROUTER  the Functions router on the target chain (REQUIRED off local)
+#   CHAINLINK_DON_ID            Functions DON id for the target chain (REQUIRED off local)
+#   CHAINLINK_SUBSCRIPTION_ID   Functions subscription that pays for requests
+#   CCIP_ROUTER                 CCIP router on the target chain (optional)
 #
 # Yes — you can deploy from GitHub. GitHub only runs the command; the transaction is
 # signed by the key in secrets and broadcast from the runner. Treat the key as hot.
@@ -81,8 +85,20 @@ jobs:
                   BAL=$(cast balance "$DEPLOYER" --rpc-url "$RPC")
                   echo "Balance (wei): $BAL"
                   if [ "$BAL" = "0" ]; then echo "::error::Deployer has no funds on this network"; exit 1; fi
+                  # The Functions router is the attestation authority; without it the deployer
+                  # would become the router and could mint attestations.
+                  if [ -z "$CHAINLINK_FUNCTIONS_ROUTER" ]; then
+                    echo "::error::CHAINLINK_FUNCTIONS_ROUTER secret is empty — required on a live chain"
+                    exit 1
+                  fi
+                  if [ -z "$CHAINLINK_DON_ID" ]; then
+                    echo "::error::CHAINLINK_DON_ID secret is empty — required on a live chain"
+                    exit 1
+                  fi
               env:
                   PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+                  CHAINLINK_FUNCTIONS_ROUTER: ${{ secrets.CHAINLINK_FUNCTIONS_ROUTER }}
+                  CHAINLINK_DON_ID: ${{ secrets.CHAINLINK_DON_ID }}
 
             - name: Simulate (no broadcast)
               run: |
@@ -94,6 +110,10 @@ jobs:
                   IDENTITY_REGISTRY: ${{ secrets.IDENTITY_REGISTRY }}
                   USE_MOCK_IDENTITY: ${{ inputs.use_mock_identity }}
                   USE_MOCK_USDC: ${{ inputs.use_mock_usdc }}
+                  CHAINLINK_FUNCTIONS_ROUTER: ${{ secrets.CHAINLINK_FUNCTIONS_ROUTER }}
+                  CHAINLINK_DON_ID: ${{ secrets.CHAINLINK_DON_ID }}
+                  CHAINLINK_SUBSCRIPTION_ID: ${{ secrets.CHAINLINK_SUBSCRIPTION_ID }}
+                  CCIP_ROUTER: ${{ secrets.CCIP_ROUTER }}
 
             - name: Broadcast deploy
               run: |
@@ -106,6 +126,10 @@ jobs:
                   IDENTITY_REGISTRY: ${{ secrets.IDENTITY_REGISTRY }}
                   USE_MOCK_IDENTITY: ${{ inputs.use_mock_identity }}
                   USE_MOCK_USDC: ${{ inputs.use_mock_usdc }}
+                  CHAINLINK_FUNCTIONS_ROUTER: ${{ secrets.CHAINLINK_FUNCTIONS_ROUTER }}
+                  CHAINLINK_DON_ID: ${{ secrets.CHAINLINK_DON_ID }}
+                  CHAINLINK_SUBSCRIPTION_ID: ${{ secrets.CHAINLINK_SUBSCRIPTION_ID }}
+                  CCIP_ROUTER: ${{ secrets.CCIP_ROUTER }}
                   ETHERSCAN_API_KEY: ${{ steps.net.outputs.verifier }}
                   BASESCAN_API_KEY: ${{ secrets.BASESCAN_API_KEY }}
 

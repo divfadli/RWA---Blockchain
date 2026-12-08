@@ -67,7 +67,7 @@ contract Deploy is Script {
 
         require(identityRegistry != address(0) || useMockIdentity, "DEPLOY: set IDENTITY_REGISTRY or USE_MOCK_IDENTITY");
         require(usdc != address(0) || useMockUsdc, "DEPLOY: set USDC_ADDRESS or USE_MOCK_USDC");
-
+        requireProductionConfig(functionsRouter, donId);
         // Derive the deployer address from the key: msg.sender is not valid inside a broadcast.
         address deployer = vm.addr(pk);
         vm.startBroadcast(pk);
@@ -86,6 +86,22 @@ contract Deploy is Script {
         console2.log("CCIPRepaymentReceiver:", d.ccipReceiver);
         console2.log("FundingVault:", d.vault);
         console2.log("DistributionWaterfall:", d.waterfall);
+    }
+
+    /// @notice Refuse a live-chain deploy that would make the deployer the Functions router.
+    /// @dev On a real network the Functions router is the attestation authority: if it is
+    ///      unset the deployer becomes the router, so anyone holding the deployer key could
+    ///      mint attestations. Local chains (31337 / foundry) are allowed to do that; any
+    ///      other chain must configure the real router and a DON id explicitly.
+    function requireProductionConfig(address functionsRouter, bytes32 donId) public view {
+        bool isLocal = block.chainid == 31337 || block.chainid == 1337;
+        if (isLocal) return;
+
+        require(
+            functionsRouter != address(0),
+            "DEPLOY: set CHAINLINK_FUNCTIONS_ROUTER (deployer cannot act as the DON on a live chain)"
+        );
+        require(donId != bytes32(0), "DEPLOY: set CHAINLINK_DON_ID for the target network");
     }
 
     /// @notice The actual deployment sequence, callable from tests (no broadcast).

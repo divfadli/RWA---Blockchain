@@ -69,6 +69,12 @@ Deploy orchestration: `script/Deploy.s.sol`.
    Also confirm that `ReceivableRegistry.setKeeper` and
    `DistributionWaterfall.setDistributor` rejecting `address(0)` does not break an
    intended operational flow (previously zero silently disabled the role).
+8. **Deploy configuration guard.** `Deploy.requireProductionConfig` refuses a
+   non-local deploy without `CHAINLINK_FUNCTIONS_ROUTER` and `CHAINLINK_DON_ID`, because an
+   unset router makes the **deployer** the attestation authority. Reviewers should confirm
+   (a) the guard keys off `block.chainid` in a way that cannot be spoofed by the target
+   chain, and (b) no deployment path (script, workflow, direct `deploy()` call) can install
+   the deployer as the router on a live network. Local chains 31337/1337 are exempt by design.
 
 ## 4. Known limitations (already documented, not bugs)
 
@@ -104,15 +110,15 @@ Deploy orchestration: `script/Deploy.s.sol`.
 
 | Suite | Tests | Command |
 |---|---|---|
-| Unit + integration | 151 across 16 suites | `forge test --no-match-contract "VaultInvariantTest\|TokenInvariantTest"` |
+| Unit + integration | 156 across 16 suites | `forge test --no-match-contract "VaultInvariantTest\|TokenInvariantTest"` |
 | Vault stateful invariants | 1 run (8 invariants, 256 runs) | `forge test --match-contract VaultInvariantTest` |
 | Token stateful invariants | 1 run (4 invariants, 256 runs) | `forge test --match-contract TokenInvariantTest` |
 | Waterfall property fuzz | 3 (256 runs each) | `forge test --match-contract WaterfallFuzzTest` |
 | Sepolia fork | 2 (skip w/o RPC) | `forge test --match-contract SepoliaForkTest --fork-url $SEPOLIA_RPC_URL` |
 
-Per-suite breakdown of the 151: `ReceivaTokenTest` 26, `TREXMigrationTest` 16,
-`ChainlinkAttestorTest` 13, `PriceOracleTest` 11, `ComplianceModuleTest` 10,
-`DeploySmokeTest` 10, `CCIPRepaymentReceiverTest` 9, `FirstLossTest` 8,
+Per-suite breakdown of the 156: `ReceivaTokenTest` 26, `TREXMigrationTest` 16,
+`DeploySmokeTest` 15, `ChainlinkAttestorTest` 13, `PriceOracleTest` 11,
+`ComplianceModuleTest` 10, `CCIPRepaymentReceiverTest` 9, `FirstLossTest` 8,
 `MaturityKeeperTest` 8, `ProofOfReserveTest` 8, `LifecycleTest` 7, `VaultViewsTest` 6,
 `WithdrawCancelTest` 6, `GovernanceTest` 5, `VaultReserveTest` 5, `WaterfallFuzzTest` 3.
 (`SepoliaForkTest` adds 2 skipped without an RPC.)
@@ -124,7 +130,8 @@ Verified against forge 1.8.5 / solc 0.8.24 on the commit recorded in §7.
 | Baseline | Unit + integration | Notes |
 |---|---|---|
 | Tag `v0.1.0-audit-scope` | 127 passed / 2 skipped | the frozen scope; re-verified from a fresh clone |
-| `master` after P1/P2 remediation | 151 passed / 2 skipped | adds router-based attestor, ONCHAINID accreditation, two-step ownership |
+| `master` after P1/P2 remediation | 151 passed / 2 skipped | router-based attestor, ONCHAINID accreditation, two-step ownership |
+| `master` after P3 deploy hardening | 156 passed / 2 skipped | adds the live-chain deploy guard |
 
 The frozen tag was re-verified from a clean clone
 (`git clone --recurse-submodules`, then `forge build` + `forge test`), which reproduced
