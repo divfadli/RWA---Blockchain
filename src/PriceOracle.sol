@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IChainlinkAggregator} from "./interfaces/IChainlinkAggregator.sol";
 
 /**
@@ -17,7 +18,7 @@ import {IChainlinkAggregator} from "./interfaces/IChainlinkAggregator.sol";
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract PriceOracle is Ownable {
+contract PriceOracle is Ownable2Step {
     struct Feed {
         IChainlinkAggregator aggregator;
         uint8 decimals;

@@ -9,6 +9,11 @@ pragma solidity ^0.8.24;
  *
  * MVP/blueprint template — NOT audit-ready. Wire to the live Chainlink
  * Functions router + DON for your target network before use.
+ *
+ * This template already inherits the real `FunctionsClient`, so fulfillment is
+ * restricted to the router. The repo implementation (`src/ChainlinkAttestor.sol`)
+ * additionally bounds `gasLimit`, clears consumed requests, and emits a
+ * per-asset request event.
  */
 import {FunctionsClient} from "@chainlink/contracts/src/v0.8/functions/v1_0_0/FunctionsClient.sol";
 import {FunctionsRequest} from "@chainlink/contracts/src/v0.8/functions/v1_0_0/libraries/FunctionsRequest.sol";

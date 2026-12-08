@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 interface IFundingVault {
     function onRepayment(uint256 tokenId, uint256 principal, uint256 yieldAmount) external;
@@ -20,7 +21,7 @@ interface IFundingVault {
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract DistributionWaterfall is Ownable, ReentrancyGuard {
+contract DistributionWaterfall is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     IERC20 public immutable settlementToken;

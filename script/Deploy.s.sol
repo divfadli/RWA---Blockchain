@@ -61,7 +61,7 @@ contract Deploy is Script {
         address identityRegistry = vm.envOr("IDENTITY_REGISTRY", address(0));
         bool useMockIdentity = vm.envOr("USE_MOCK_IDENTITY", false);
         bool useMockUsdc = vm.envOr("USE_MOCK_USDC", false);
-        address donForwarder = vm.envOr("CHAINLINK_DON_FORWARDER", address(0));
+        address functionsRouter = vm.envOr("CHAINLINK_FUNCTIONS_ROUTER", address(0));
         bytes32 donId = vm.envOr("CHAINLINK_DON_ID", bytes32(0));
         uint64 subId = uint64(vm.envOr("CHAINLINK_SUBSCRIPTION_ID", uint256(0)));
 
@@ -71,7 +71,7 @@ contract Deploy is Script {
         // Derive the deployer address from the key: msg.sender is not valid inside a broadcast.
         address deployer = vm.addr(pk);
         vm.startBroadcast(pk);
-        Deployment memory d = deploy(deployer, usdc, identityRegistry, donForwarder, donId, subId);
+        Deployment memory d = deploy(deployer, usdc, identityRegistry, functionsRouter, donId, subId);
         vm.stopBroadcast();
 
         console2.log("MockUsdc (if any):", d.usdc);
@@ -94,7 +94,7 @@ contract Deploy is Script {
         address deployer,
         address usdc,
         address identityRegistry,
-        address donForwarder,
+        address functionsRouter,
         bytes32 donId,
         uint64 subId
     ) public returns (Deployment memory d) {
@@ -108,10 +108,9 @@ contract Deploy is Script {
             identityRegistry = address(new MockIdentityRegistry());
         }
 
-        // Oracle forwarder must be a real address; default to the deployer for demos.
-        if (donForwarder == address(0)) {
-            donForwarder = deployer;
-        }
+        // The Chainlink Functions router is the fulfillment authority; for local runs the
+        // deployer stands in for it so the stack deploys without a network dependency.
+        address router = functionsRouter == address(0) ? deployer : functionsRouter;
 
         // 1. Compliance aggregator (runs the restriction modules on every transfer).
         ModularCompliance compliance = new ModularCompliance(deployer);
@@ -122,11 +121,12 @@ contract Deploy is Script {
         );
         compliance.bindToken(address(token));
 
-        // 3. Oracle attestor (Chainlink Functions in production).
-        ChainlinkAttestor attestor = new ChainlinkAttestor(deployer, donForwarder, donId, subId);
+        // 3. Oracle attestor: a Chainlink Functions consumer. Only the router can fulfill.
+        ChainlinkAttestor attestor = new ChainlinkAttestor(deployer, router, donId, subId);
 
-        // 4. Proof-of-Reserve feed (Chainlink PoR / Functions; updater = donForwarder).
-        ProofOfReserve por = new ProofOfReserve(deployer, donForwarder, 6, 2 days);
+        // 4. Proof-of-Reserve feed (Chainlink PoR / Functions; updater = deployer until a
+        //    DON forwarder is configured on the target network).
+        ProofOfReserve por = new ProofOfReserve(deployer, deployer, 6, 2 days);
         token.setReserveOracle(address(por)); // issuance cannot exceed attested reserves
 
         // 4b. Price oracle (Chainlink Data Feeds) for FX / multi-currency valuation.

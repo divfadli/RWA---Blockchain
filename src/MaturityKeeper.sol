@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReceivableRegistry} from "./ReceivableRegistry.sol";
 
 /**
@@ -19,7 +20,7 @@ import {ReceivableRegistry} from "./ReceivableRegistry.sol";
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract MaturityKeeper is Ownable {
+contract MaturityKeeper is Ownable2Step {
     ReceivableRegistry public immutable registry;
 
     /// @notice Cursor of the next tokenId to inspect (ids start at 1).

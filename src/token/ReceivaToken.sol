@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
 import {ICompliance} from "../interfaces/ICompliance.sol";
 import {IReserveOracle} from "../interfaces/IReserveOracle.sol";
@@ -26,7 +27,7 @@ import {IERC165} from "../interfaces/IERC165.sol";
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract ReceivaToken is ERC20, Ownable, IERC165 {
+contract ReceivaToken is ERC20, Ownable2Step, IERC165 {
     /// @dev ERC-165 interface id advertised for ERC-3643-style permissioned tokens.
     ///      The canonical T-REX id should be taken from the Tokeny suite; this local
     ///      id is stable for our own integrators and tooling.

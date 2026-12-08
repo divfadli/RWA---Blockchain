@@ -2,6 +2,9 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {FunctionsClient} from "@chainlink/contracts/src/v0.8/functions/v1_3_0/FunctionsClient.sol";
+import {FunctionsRequest} from "@chainlink/contracts/src/v0.8/functions/v1_0_0/libraries/FunctionsRequest.sol";
 import {IChainlinkAttestor} from "./interfaces/IChainlinkAttestor.sol";
 
 /**
@@ -9,19 +12,22 @@ import {IChainlinkAttestor} from "./interfaces/IChainlinkAttestor.sol";
  * @notice Stores verified offchain attestations (invoice status, debtor
  *         confirmation, repayment) that the ReceivableRegistry consumes.
  *
- * Oracle: Chainlink Functions.
- * Trigger: `requestAttestation` is called on asset onboarding; the DON executes
- * an offchain JS source and returns abi.encode(bool valid, uint256 faceValue,
- * uint64 maturity) to `fulfillRequest`.
+ * Oracle:  Chainlink Functions (v1.3 router).
+ * Trigger: `requestAttestation` encodes an inline-JavaScript request and sends it through
+ *          the live Functions router; the DON executes the source and delivers
+ *          abi.encode(bool valid, uint256 faceValue, uint64 maturity) back to
+ *          `_fulfillRequest`, which is reachable **only** through the router
+ *          (`handleOracleFulfillment` enforces `msg.sender == router`).
  *
- * This MVP keeps the DON callback self-contained (no external Chainlink import)
- * so the project compiles without the Chainlink package. In production, inherit
- * from FunctionsClient / FunctionsRequest and route `requestAttestation` through
- * `_sendRequest` — the storage and callback shape stay the same.
+ * The router — not a manually managed forwarder address — is the authorization boundary.
+ * `donId` and `subscriptionId` select which DON executes the request and which
+ * subscription pays for it; both are owner-controlled so a rotation needs no redeploy.
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
+contract ChainlinkAttestor is IChainlinkAttestor, FunctionsClient, Ownable2Step {
+    using FunctionsRequest for FunctionsRequest.Request;
+
     struct Attestation {
         bool valid;
         uint256 faceValue;
@@ -33,30 +39,30 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
     uint64 public subscriptionId;
     uint32 public gasLimit = 300_000;
 
-    /// @notice Address allowed to fulfill requests (the Chainlink DON forwarder).
-    address public donForwarder;
-
     mapping(bytes32 => Attestation) public attestations; // assetId => attestation
     mapping(bytes32 => bytes32) public pendingRequest; // requestId => assetId
     mapping(bytes32 => uint256) public pendingRequestNonce; // assetId => nonce
 
-    event RequestSent(bytes32 indexed requestId, bytes32 indexed assetId);
+    /// @dev `RequestSent` is already declared by FunctionsClient; this one carries the assetId.
+    event AttestationRequested(bytes32 indexed requestId, bytes32 indexed assetId);
     event AttestationStored(bytes32 indexed assetId, uint256 faceValue, uint64 maturity);
-    event DonForwarderUpdated(address indexed previousForwarder, address indexed newForwarder);
+    event DonIdUpdated(bytes32 indexed previousDonId, bytes32 indexed newDonId);
+    event SubscriptionIdUpdated(uint64 previousSubscriptionId, uint64 newSubscriptionId);
+    event GasLimitUpdated(uint32 previousGasLimit, uint32 newGasLimit);
 
-    modifier onlyForwarder() {
-        require(msg.sender == donForwarder, "ATTESTOR: not forwarder");
-        _;
-    }
-
-    constructor(address initialOwner, address donForwarder_, bytes32 donId_, uint64 subscriptionId_)
+    constructor(address initialOwner, address router_, bytes32 donId_, uint64 subscriptionId_)
+        FunctionsClient(router_)
         Ownable(initialOwner)
     {
         require(initialOwner != address(0), "ATTESTOR: zero owner");
-        require(donForwarder_ != address(0), "ATTESTOR: zero forwarder");
-        donForwarder = donForwarder_;
+        require(router_ != address(0), "ATTESTOR: zero router");
         donId = donId_;
         subscriptionId = subscriptionId_;
+    }
+
+    /// @notice The chain's Chainlink Functions router (the only address that can fulfill).
+    function router() external view returns (address) {
+        return address(i_functionsRouter);
     }
 
     function isVerified(bytes32 assetId) external view returns (bool) {
@@ -70,23 +76,36 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
     }
 
     /// @notice Kick off an offchain attestation request for an asset.
-    /// @dev Placeholder for Chainlink Functions `_sendRequest`; returns a
-    ///      deterministic request id here so the flow is testable offchain.
-    function requestAttestation(bytes32 assetId, string calldata, string[] calldata)
+    /// @param assetId the receivable identifier the attestation will be keyed by
+    /// @param source  inline JavaScript executed by the DON
+    /// @param args    string arguments handed to `source`
+    function requestAttestation(bytes32 assetId, string calldata source, string[] calldata args)
         external
         onlyOwner
         returns (bytes32 requestId)
     {
         require(assetId != bytes32(0), "ATTESTOR: bad assetId");
-        requestId = keccak256(abi.encode(assetId, pendingRequestNonce[assetId]++));
+
+        FunctionsRequest.Request memory req;
+        req.initializeRequestForInlineJavaScript(source);
+        if (args.length > 0) req.setArgs(args);
+
+        requestId = _sendRequest(req.encodeCBOR(), subscriptionId, gasLimit, donId);
         pendingRequest[requestId] = assetId;
-        emit RequestSent(requestId, assetId);
+        // The event reports the request id the router just returned, so it follows that call.
+        // forge-lint: disable-next-line(reentrancy-events)
+        emit AttestationRequested(requestId, assetId);
     }
 
-    /// @notice DON callback. Expected response: abi.encode(bool, uint256, uint64).
-    function fulfillRequest(bytes32 requestId, bool valid, uint256 faceValue, uint64 maturity) external onlyForwarder {
+    /// @dev DON callback, reachable only via `handleOracleFulfillment` (router-gated).
+    ///      Expected response: abi.encode(bool valid, uint256 faceValue, uint64 maturity).
+    function _fulfillRequest(bytes32 requestId, bytes memory response, bytes memory err) internal override {
         bytes32 assetId = pendingRequest[requestId];
         require(assetId != bytes32(0), "ATTESTOR: unknown request");
+        require(err.length == 0, "ATTESTOR: don error");
+        require(response.length == 96, "ATTESTOR: bad response");
+
+        (bool valid, uint256 faceValue, uint64 maturity) = abi.decode(response, (bool, uint256, uint64));
 
         attestations[assetId] = Attestation({
             valid: valid,
@@ -95,23 +114,30 @@ contract ChainlinkAttestor is IChainlinkAttestor, Ownable {
             // forge-lint: disable-next-line(unsafe-typecast)
             attestedAt: uint64(block.timestamp) // casting to uint64 is safe: block.timestamp < 2^64
         });
+        // One live request per asset: replaying the same requestId cannot re-attest.
+        delete pendingRequest[requestId];
 
         emit AttestationStored(assetId, faceValue, maturity);
     }
 
-    function setDonForwarder(address forwarder) external onlyOwner {
-        require(forwarder != address(0), "ATTESTOR: zero forwarder");
-        address previous = donForwarder;
+    function setDonId(bytes32 donId_) external onlyOwner {
+        bytes32 previous = donId;
         // forge-lint: disable-next-line(missing-events-access-control)
-        donForwarder = forwarder;
-        emit DonForwarderUpdated(previous, forwarder);
+        donId = donId_;
+        emit DonIdUpdated(previous, donId_);
     }
 
-    function setDonId(bytes32 donId_) external onlyOwner {
-        donId = donId_;
+    function setSubscriptionId(uint64 subscriptionId_) external onlyOwner {
+        uint64 previous = subscriptionId;
+        // forge-lint: disable-next-line(missing-events-access-control)
+        subscriptionId = subscriptionId_;
+        emit SubscriptionIdUpdated(previous, subscriptionId_);
     }
 
     function setGasLimit(uint32 gasLimit_) external onlyOwner {
+        require(gasLimit_ >= 100_000 && gasLimit_ <= 1_000_000, "ATTESTOR: bad gas limit");
+        uint32 previous = gasLimit;
         gasLimit = gasLimit_;
+        emit GasLimitUpdated(previous, gasLimit_);
     }
 }

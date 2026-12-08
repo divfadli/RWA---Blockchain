@@ -2,8 +2,10 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IIdentityRegistry} from "./interfaces/IIdentityRegistry.sol";
 import {ITREXIdentityRegistry} from "./interfaces/ITREXIdentityRegistry.sol";
+import {IClaimIssuer} from "./interfaces/IClaimIssuer.sol";
 
 /**
  * @title TREXIdentityAdapter
@@ -12,34 +14,58 @@ import {ITREXIdentityRegistry} from "./interfaces/ITREXIdentityRegistry.sol";
  *         so `ReceivaToken` can point at a real T-REX registry without changing the
  *         token, compliance modules, or tests.
  *
- * Why an adapter rather than editing the token:
- *   - `contains` and `countryOf` map 1:1.
- *   - T-REX has **no** `isSanctioned` and no `isAccredited` concept. Sanctions is an
- *     offchain/AML concern and accreditation is a jurisdiction-specific claim. This
- *     adapter lets the operator maintain those two flags explicitly while the
- *     authoritative identity/eligibility comes from T-REX.
+ * Accreditation: ONCHAINID-first
+ * -----------------------------
+ * T-REX has no `isAccredited`. The authoritative source is the investor's ONCHAINID
+ * (ERC-734/735) claim store: a *trusted claim issuer* writes an accreditation claim
+ * (`topic` + signature) onto the identity contract. This adapter answers `isAccredited`
+ * by checking that claim directly, and only falls back to an operator flag when no
+ * ONCHAINID claim is available.
  *
- * WARNING — the two operator-maintained flags are a trust point. In production, drive
- * them from your AML provider / transfer-agent system (or replace them with ONCHAINID
- * claim checks). This adapter does NOT make them trustless.
+ * The fallback is a trust point and is deliberately explicit:
+ *   - it is **off by default** (`operatorAccreditationEnabled = false`);
+ *   - while enabled, `accreditationSourceOf` reports `2` (operator) rather than `1`
+ *     (ONCHAINID claim), so an auditor can see per wallet where eligibility came from;
+ *   - `setOperatorAccredited` reverts while the fallback is off, so provenance cannot be
+ *     quietly bypassed.
+ *
+ * Sanctions: `isSanctioned` stays operator-maintained. Sanctions are an AML/offchain
+ * concern with no ONCHAINID equivalent; drive it from your screening provider.
  *
  * NOT audit-ready — migration helper only.
  */
-contract TREXIdentityAdapter is IIdentityRegistry, Ownable {
+contract TREXIdentityAdapter is IIdentityRegistry, Ownable2Step {
+    /// @notice Accreditation source reported per wallet by `accreditationSourceOf`.
+    uint8 public constant SOURCE_NONE = 0;
+    uint8 public constant SOURCE_ONCHAINID = 1;
+    uint8 public constant SOURCE_OPERATOR = 2;
+
     ITREXIdentityRegistry public immutable trexRegistry;
 
-    /// @notice Operator-maintained sanctions flag (T-REX has no equivalent).
+    /// @notice True when an operator flag may be used when no ONCHAINID claim exists.
+    bool public operatorAccreditationEnabled;
+
+    /// @notice Operator-maintained sanctions flag (T-REX/ONCHAINID have no equivalent).
     mapping(address => bool) public sanctioned;
-    /// @notice Operator-maintained accreditation flag (regime-specific claim).
-    mapping(address => bool) public accredited;
+    /// @dev Operator fallback flag, consulted only while `operatorAccreditationEnabled`.
+    mapping(address => bool) internal _operatorAccredited;
+
+    /// @dev ONCHAINID accreditation claim to trust (issuer + topic).
+    address internal _accClaimIssuer;
+    bytes32 internal _accClaimTopic;
+    bool internal _accClaimConfigured;
 
     event SanctionedUpdated(address indexed wallet, bool sanctioned);
-    event AccreditedUpdated(address indexed wallet, bool accredited);
+    event OperatorAccreditedUpdated(address indexed wallet, bool accredited);
+    event OperatorAccreditationToggled(bool enabled);
+    event AccreditationClaimUpdated(address indexed issuer, bytes32 indexed topic);
 
     constructor(address initialOwner, address trexRegistry_) Ownable(initialOwner) {
         require(trexRegistry_ != address(0), "ADAPTER: zero registry");
         trexRegistry = ITREXIdentityRegistry(trexRegistry_);
     }
+
+    // ---- IIdentityRegistry (consumed by the token + compliance modules) ----
 
     /// @inheritdoc IIdentityRegistry
     function contains(address wallet) external view returns (bool) {
@@ -58,7 +84,28 @@ contract TREXIdentityAdapter is IIdentityRegistry, Ownable {
 
     /// @inheritdoc IIdentityRegistry
     function isAccredited(address wallet) external view returns (bool) {
-        return accredited[wallet];
+        if (_hasOnchainAccreditation(wallet)) return true;
+        return operatorAccreditationEnabled && _operatorAccredited[wallet];
+    }
+
+    // ---- Transparency helpers ----
+
+    /// @notice Where a wallet's accreditation came from: 0 none, 1 ONCHAINID claim, 2 operator.
+    function accreditationSourceOf(address wallet) external view returns (uint8) {
+        if (_hasOnchainAccreditation(wallet)) return SOURCE_ONCHAINID;
+        if (operatorAccreditationEnabled && _operatorAccredited[wallet]) return SOURCE_OPERATOR;
+        return SOURCE_NONE;
+    }
+
+    /// @notice True when the wallet's ONCHAINID holds an accreditation claim from the
+    ///         trusted issuer configured on this adapter.
+    function hasOnchainAccreditation(address wallet) external view returns (bool) {
+        return _hasOnchainAccreditation(wallet);
+    }
+
+    /// @notice The trusted accreditation claim currently configured (issuer + topic).
+    function accreditationClaim() external view returns (address issuer, bytes32 topic) {
+        return (_accClaimIssuer, _accClaimTopic);
     }
 
     /// @notice ONCHAINID contract for a wallet (pass-through, for UIs/auditors).
@@ -66,8 +113,19 @@ contract TREXIdentityAdapter is IIdentityRegistry, Ownable {
         return trexRegistry.identity(wallet);
     }
 
-    /// @notice Walk the token's bound registry to this adapter after migration.
-    /// @dev `ReceivaToken.setIdentityRegistry(address(this))` — done by the token owner.
+    /// @dev Reads (claim, data) from the trusted issuer for this wallet's identity.
+    ///      A non-zero `claim` (the issuer's signature) plus `data == 1` is the
+    ///      accredited marker.
+    function _hasOnchainAccreditation(address wallet) internal view returns (bool) {
+        if (!_accClaimConfigured) return false;
+        address identity = trexRegistry.identity(wallet);
+        if (identity == address(0)) return false;
+        (uint256 claim, uint256 data) =
+            IClaimIssuer(_accClaimIssuer).getClaim(identity, _accClaimTopic, _accClaimIssuer);
+        return claim != 0 && data == 1;
+    }
+
+    // ---- Admin ----
 
     function setSanctioned(address wallet, bool value) external onlyOwner {
         sanctioned[wallet] = value;
@@ -82,22 +140,42 @@ contract TREXIdentityAdapter is IIdentityRegistry, Ownable {
         }
     }
 
-    function setAccredited(address wallet, bool value) external onlyOwner {
-        accredited[wallet] = value;
-        emit AccreditedUpdated(wallet, value);
+    /// @notice Operator fallback accreditation. Reverts while the fallback is disabled.
+    function setOperatorAccredited(address wallet, bool value) external onlyOwner {
+        require(operatorAccreditationEnabled, "ADAPTER: operator accreditation off");
+        _operatorAccredited[wallet] = value;
+        emit OperatorAccreditedUpdated(wallet, value);
     }
 
-    /// @notice Clear BOTH operator flags for a wallet. Call this when a T-REX identity
-    ///         is deleted, so a wallet that is later re-registered at the same address
-    ///         does not inherit stale accreditation/sanctions state.
+    /// @notice Enable/disable the operator accreditation fallback.
+    function setOperatorAccreditation(bool enabled) external onlyOwner {
+        operatorAccreditationEnabled = enabled;
+        emit OperatorAccreditationToggled(enabled);
+    }
+
+    /// @notice Clear BOTH operator flags for a wallet (call when a T-REX identity is
+    ///         deleted), so a re-registered address cannot inherit stale state.
     function clearOperatorFlags(address wallet) external onlyOwner {
         if (sanctioned[wallet]) {
             sanctioned[wallet] = false;
             emit SanctionedUpdated(wallet, false);
         }
-        if (accredited[wallet]) {
-            accredited[wallet] = false;
-            emit AccreditedUpdated(wallet, false);
+        if (_operatorAccredited[wallet]) {
+            _operatorAccredited[wallet] = false;
+            emit OperatorAccreditedUpdated(wallet, false);
         }
+    }
+
+    /// @notice Configure the ONCHAINID accreditation claim to trust. A zero issuer or topic
+    ///         disables the onchain check (leaving only the operator fallback) — that is the
+    ///         intended "clear" operation, so a zero address is accepted here on purpose.
+    // forge-lint: disable-next-item(missing-zero-check)
+    function setAccreditationClaim(address issuer, bytes32 topic) external onlyOwner {
+        // forge-lint: disable-next-line(missing-zero-check)
+        _accClaimIssuer = issuer;
+        _accClaimTopic = topic;
+        _accClaimConfigured = issuer != address(0) && topic != bytes32(0);
+        // forge-lint: disable-next-line(missing-zero-check)
+        emit AccreditationClaimUpdated(issuer, topic);
     }
 }

@@ -18,7 +18,8 @@
 | `ProofOfReserve` | `src/ProofOfReserve.sol` | Attested reserves feed, staleness window, backing checks |
 | `PriceOracle` | `src/PriceOracle.sol` | Chainlink Data Feeds FX/price conversion, decimals + staleness |
 | `CCIPRepaymentReceiver` | `src/CCIPRepaymentReceiver.sol` | Chainlink CCIP: cross-chain repayments, router/sender gating, replay guard, **settlement-token-only**, transfers the **declared amount** |
-| `ChainlinkAttestor` | `src/ChainlinkAttestor.sol` | Offchain attestation store (Chainlink Functions shape) |
+| `ChainlinkAttestor` | `src/ChainlinkAttestor.sol` | Chainlink Functions consumer (`FunctionsClient`): encodes a request, sends via the router, stores the attestation; `_fulfillRequest` is router-gated |
+| `TREXIdentityAdapter` | `src/TREXIdentityAdapter.sol` | T-REX bridge: `contains`/`countryOf` pass-through, **ONCHAINID-claim** accreditation with a default-off operator fallback |
 
 Deploy orchestration: `script/Deploy.s.sol`.
 
@@ -76,8 +77,6 @@ Deploy orchestration: `script/Deploy.s.sol`.
   tranche. Confirm the funding/drawdown paths are sound.
 - **Withdrawal liquidity** — redemptions beyond idle capital queue; they are paid pro-rata
   as repayments free liquidity. There is no hard guarantee of immediate exit.
-- **`ChainlinkAttestor` is self-contained** (no live `FunctionsClient`) so the project
-  compiles without the Chainlink package; production must route through `_sendRequest`.
 - **`MockIdentityRegistry`** is a stand-in for the T-REX registry.
 - **`ERC-3643` subset** — partitioning and granular agent roles are not implemented.
   See `docs/ERC3643-CONFORMANCE.md` for the full implemented-vs-deferred matrix and the
@@ -85,33 +84,56 @@ Deploy orchestration: `script/Deploy.s.sol`.
 - **Identity registry trust** — the token trusts `IIdentityRegistry.contains`/`countryOf`/
   `isAccredited`. Eligibility is only as sound as that registry; production must use a real
   ONCHAINID-backed registry, not the mock.
+- **Operator accreditation fallback is opt-in** — `TREXIdentityAdapter` resolves accreditation
+  from ONCHAINID claims; the operator flag is **off by default**, reverts while disabled, and
+  is reported per wallet by `accreditationSourceOf`. Confirm a deployment cannot leave it on
+  by accident before a mainnet pilot.
+- **Admin keys are single-signer until handed over** — every contract is `Ownable2Step`, but
+  the deployer is the owner until `script/TransferOwnership.s.sol` runs and the
+  timelock/multisig calls `acceptOwnership()`. Confirm that handover is complete before mainnet.
+- **The attestation source function is offchain** — `ChainlinkAttestor` enforces who may
+  deliver (`msg.sender == router`) but not what the DON's JavaScript checks. The attestation's
+  correctness is only as good as the Functions source and the subscription controlling it.
+  Also note: `requestAttestation` is `onlyOwner`, so onboarding an asset needs an owner
+  transaction plus subscription credit.
+- **Admin keys are single-signer until handed over** — every contract is `Ownable2Step`, but
+  the deployer is the owner until `script/TransferOwnership.s.sol` runs and the timelock/multisig
+  calls `acceptOwnership()`. Confirm that handover is complete before mainnet.
 
 ## 5. Test evidence
 
 | Suite | Tests | Command |
 |---|---|---|
-| Unit + integration | 127 across 14 suites | `forge test --no-match-contract "VaultInvariantTest\|TokenInvariantTest"` |
+| Unit + integration | 151 across 16 suites | `forge test --no-match-contract "VaultInvariantTest\|TokenInvariantTest"` |
 | Vault stateful invariants | 1 run (8 invariants, 256 runs) | `forge test --match-contract VaultInvariantTest` |
 | Token stateful invariants | 1 run (4 invariants, 256 runs) | `forge test --match-contract TokenInvariantTest` |
 | Waterfall property fuzz | 3 (256 runs each) | `forge test --match-contract WaterfallFuzzTest` |
 | Sepolia fork | 2 (skip w/o RPC) | `forge test --match-contract SepoliaForkTest --fork-url $SEPOLIA_RPC_URL` |
 
-Per-suite breakdown of the 127: `ReceivaTokenTest` 26, `PriceOracleTest` 11,
-`ComplianceModuleTest` 10, `DeploySmokeTest` 10, `TREXMigrationTest` 10,
-`CCIPRepaymentReceiverTest` 9, `FirstLossTest` 8, `MaturityKeeperTest` 8,
-`ProofOfReserveTest` 8, `LifecycleTest` 7, `VaultViewsTest` 6,
-`WithdrawCancelTest` 6, `VaultReserveTest` 5, `WaterfallFuzzTest` 3.
+Per-suite breakdown of the 151: `ReceivaTokenTest` 26, `TREXMigrationTest` 16,
+`ChainlinkAttestorTest` 13, `PriceOracleTest` 11, `ComplianceModuleTest` 10,
+`DeploySmokeTest` 10, `CCIPRepaymentReceiverTest` 9, `FirstLossTest` 8,
+`MaturityKeeperTest` 8, `ProofOfReserveTest` 8, `LifecycleTest` 7, `VaultViewsTest` 6,
+`WithdrawCancelTest` 6, `GovernanceTest` 5, `VaultReserveTest` 5, `WaterfallFuzzTest` 3.
+(`SepoliaForkTest` adds 2 skipped without an RPC.)
 
 Verified against forge 1.8.5 / solc 0.8.24 on the commit recorded in §7.
 
-**Reproduction status at scope freeze.** The numbers above were produced locally on
-Windows and re-verified from a fresh clone of the audit-scope tag
+**Reproduction status at scope freeze.** Two different baselines exist, deliberately:
+
+| Baseline | Unit + integration | Notes |
+|---|---|---|
+| Tag `v0.1.0-audit-scope` | 127 passed / 2 skipped | the frozen scope; re-verified from a fresh clone |
+| `master` after P1/P2 remediation | 151 passed / 2 skipped | adds router-based attestor, ONCHAINID accreditation, two-step ownership |
+
+The frozen tag was re-verified from a clean clone
 (`git clone --recurse-submodules`, then `forge build` + `forge test`), which reproduced
-127 passed / 0 failed / 2 skipped. GitHub Actions did **not** run at scope freeze: every
-job was blocked before startup by an account billing lock
-(`The job was not started because your account is locked due to a billing issue.`).
-That is an account-level block, not a test or workflow defect. An auditor should
-therefore rely on the clean-clone reproduction, and CI should be confirmed green
+127 passed / 0 failed / 2 skipped.
+
+GitHub Actions did **not** run at scope freeze: every job was blocked before startup by an
+account billing lock (`The job was not started because your account is locked due to a
+billing issue.`). That is an account-level block, not a test or workflow defect. An auditor
+should therefore rely on the clean-clone reproduction, and CI should be confirmed green
 once the account lock is cleared.
 
 Vault invariants: escrow == queued shares; queue bookkeeping; queued ≤ supply; deployed ≤ fresh

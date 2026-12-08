@@ -103,8 +103,11 @@ contract MigrateToTREX is Script {
         console2.log("Adapter (token now reads):", address(adapter));
         console2.log("Live modules remaining   :", compliance.modulesLength());
         console2.log("");
-        console2.log("NEXT - populate operator flags on the adapter:");
-        console2.log("  adapter.setSanctioned(addr,true) / adapter.setAccredited(addr,true)");
+        console2.log("NEXT - pick ONE accreditation source on the adapter:");
+        console2.log("  onchain:  adapter.setAccreditationClaim(trustedIssuer, ACCREDITED_TOPIC)");
+        console2.log("  operator: adapter.setOperatorAccreditation(true)");
+        console2.log("            adapter.setOperatorAccredited(addr,true)");
+        console2.log("  sanctions always: adapter.setSanctioned(addr,true)");
     }
 
     /// @dev Comma-separated addresses in OLD_MODULES (may be empty). Explicit rather

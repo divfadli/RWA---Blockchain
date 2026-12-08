@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IChainlinkAttestor} from "./interfaces/IChainlinkAttestor.sol";
 
 /**
@@ -15,7 +16,7 @@ import {IChainlinkAttestor} from "./interfaces/IChainlinkAttestor.sol";
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract ReceivableRegistry is ERC721, Ownable {
+contract ReceivableRegistry is ERC721, Ownable2Step {
     struct Asset {
         bytes32 assetId; // hash of the offchain legal document
         string metadataURI; // IPFS pointer to the invoice / PoD bundle

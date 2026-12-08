@@ -59,6 +59,7 @@ contract SepoliaForkTest is Test {
         );
         compliance.bindToken(address(token));
 
+        // Router = deployer: this test only checks the stack deploys on a real chain.
         ChainlinkAttestor attestor = new ChainlinkAttestor(deployer, deployer, bytes32(0), 0);
         ProofOfReserve por = new ProofOfReserve(deployer, deployer, 6, 2 days);
         // Deploy the registry for wiring coverage; this test asserts on the vault/compliance.

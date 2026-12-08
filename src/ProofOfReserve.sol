@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 /**
  * @title IProofOfReserveAggregator
@@ -33,7 +34,7 @@ interface IProofOfReserveAggregator {
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract ProofOfReserve is IProofOfReserveAggregator, Ownable {
+contract ProofOfReserve is IProofOfReserveAggregator, Ownable2Step {
     struct Round {
         int256 answer; // attested reserve value, in settlement-token decimals
         uint256 updatedAt; // unix timestamp of the attestation

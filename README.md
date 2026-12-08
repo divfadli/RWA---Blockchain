@@ -115,7 +115,9 @@ equivalents (`Copy-Item .env.example .env`). See `docs/DEPLOY.md` for the full r
 | `test/MaturityKeeper.t.sol` | Automation flags assets past maturity; skips settled/defaulted |
 | `test/VaultInvariants.t.sol` | **Stateful fuzz** — vault accounting invariants across random call sequences |
 | `test/TokenInvariants.t.sol` | **Stateful fuzz** — token freeze/recovery invariants across random call sequences |
-| `test/TREXMigration.t.sol` | Executes the T-REX migration path through the adapter |
+| `test/TREXMigration.t.sol` | Executes the T-REX migration path through the adapter, incl. ONCHAINID-claim accreditation |
+| `test/ChainlinkAttestor.t.sol` | Real Functions path: request encoding, router-gated fulfillment, replay, malformed/DON-error handling |
+| `test/Governance.t.sol` | Two-step ownership handover to a timelock/multisig |
 | `test/Deploy.t.sol` | Runs `Deploy.deploy()` and asserts every contract is wired correctly |
 | `test/Fork.t.sol` | Deploys against real Sepolia USDC (auto-skips without `SEPOLIA_RPC_URL`) |
 
@@ -179,6 +181,11 @@ See `frontend/README.md`. `npm run typecheck` and `npm run build` are verified g
 ## Caveats
 
 - Mocks (`src/mocks/*`) are **test-only**.
-- `ChainlinkAttestor` is self-contained for a compiling MVP; production must inherit
-  `FunctionsClient` and route requests through the live DON.
+- `ChainlinkAttestor` is a real `FunctionsClient`: requests go through the Functions router
+  and only the router can deliver an attestation. The DON's JavaScript source is offchain, so
+  the *correctness* of an attestation is only as good as that source and its subscription.
+- `TREXIdentityAdapter` resolves accreditation from **ONCHAINID claims**. The operator
+  fallback is opt-in, off by default, and reported per wallet by `accreditationSourceOf`.
+- Every admin contract is `Ownable2Step`. The deployer is still the owner until
+  `script/TransferOwnership.s.sol` runs **and** the timelock/multisig calls `acceptOwnership()`.
 - Everything here is **not audit-ready** — see `docs/AUDIT.md` before any mainnet pilot.

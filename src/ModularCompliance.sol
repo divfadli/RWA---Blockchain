@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ICompliance} from "./interfaces/ICompliance.sol";
 import {IModule} from "./ComplianceModules.sol";
 
@@ -16,7 +17,7 @@ import {IModule} from "./ComplianceModules.sol";
  *
  * NOT audit-ready — MVP blueprint template.
  */
-contract ModularCompliance is ICompliance, Ownable {
+contract ModularCompliance is ICompliance, Ownable2Step {
     /// @notice The token allowed to call the post-transfer hooks.
     address public boundToken;
 

@@ -21,8 +21,9 @@ Copy `.env.example` → `.env` and fill in. Relevant variables:
 | `USDC_ADDRESS` | Real settlement stablecoin (omit if using `USE_MOCK_USDC`) |
 | `IDENTITY_REGISTRY` | Deployed T-REX / ONCHAINID registry (omit if using `USE_MOCK_IDENTITY`) |
 | `USE_MOCK_USDC` / `USE_MOCK_IDENTITY` | Deploy mocks for local / demo runs |
-| `CHAINLINK_DON_FORWARDER` | Address allowed to fulfill attestations / reserves (defaults to deployer) |
+| `CHAINLINK_FUNCTIONS_ROUTER` | The Functions router; **only it** can deliver attestations (defaults to the deployer locally) |
 | `CHAINLINK_DON_ID` / `CHAINLINK_SUBSCRIPTION_ID` | Chainlink Functions config |
+| `NEW_OWNER` / `OWNED_CONTRACTS` | Two-step ownership handover to a timelock/multisig |
 
 ## 1. Local dry run (no funds, no network)
 
@@ -94,9 +95,17 @@ The deploy script wires the contracts but does **not** configure policy. Immedia
    jurisdictions.
 3. **Caps** — `MaxHoldersModule.setMaxHolders(n)` / `MaxBalanceModule.setMaxBalance(n)`
    (0 = unlimited).
-4. **Reserve updater** — confirm `ProofOfReserve.updater` is the live forwarder
-   (defaults to the deployer; set it to the Chainlink forwarder for production).
-5. **Chainlink** — create/fund the Functions subscription; set `CHAINLINK_DON_FORWARDER`.
+4. **Reserve updater** — `ProofOfReserve.updater` starts as the deployer and must be moved
+   to the live DON forwarder via `setUpdater` before the feed is trusted.
+5. **Chainlink Functions** — create/fund the subscription, set `CHAINLINK_FUNCTIONS_ROUTER`,
+   and call `attestor.requestAttestation(assetId, source, args)`. Only the router can fulfill.
+6. **Accreditation source** — pick one: configure an ONCHAINID claim
+   (`adapter.setAccreditationClaim(trustedIssuer, topic)`) or enable the operator fallback
+   (`adapter.setOperatorAccreditation(true)` then `setOperatorAccredited`). The fallback is
+   **off by default** and is reported per wallet by `accreditationSourceOf`.
+7. **Ownership** — hand every admin contract to a timelock/multisig with
+   `script/TransferOwnership.s.sol`, then have the new owner call `acceptOwnership()`.
+   Until then the deployer key is a single point of failure.
 
 ## 4. Verify deployment
 
@@ -118,8 +127,11 @@ forge test --match-contract DeploySmokeTest -vv
 
 - `msg.sender` cannot be used inside a `broadcast`; the script derives the deployer from
   `vm.addr(pk)`. Keep it that way.
-- `ChainlinkAttestor` / `ProofOfReserve` reject a **zero** forwarder — the script defaults
-  `donForwarder` to the deployer when unset.
+- `ChainlinkAttestor` rejects a **zero** router; for local runs the deployer stands in as
+  the router so the stack deploys without a network dependency.
+- Every admin contract is `Ownable2Step`: `transferOwnership` only starts the handover and
+  the new owner must `acceptOwnership()`. A typo leaves the old owner in charge instead of
+  bricking the system.
 - Deploy order is enforced by the script: identity → compliance → token → registry → vault
   → attestor → waterfall, then wiring.
 
